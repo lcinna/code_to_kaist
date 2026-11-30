@@ -4121,7 +4121,7 @@ const FINDER_EVERY = 150; // 웹캠 표정 읽는 간격 (ms)
 const FINDER_MOTION = 0.8; // 손동작 비중 (0이면 표정만, 클수록 손동작을 더 봄)
 const FINDER_HEAD = 1.0; // 고개 기울기·방향 비중
 const FINDER_SMOOTH = 0.35; // 순위가 덜 흔들리게 점수를 부드럽게 (작을수록 천천히 바뀜)
-const FEAT_VER = 2; // 값 읽는 방식이 바뀌면 올려서 다시 읽게
+const FEAT_VER = 3; // 3: 손 모델 오류 때 비어 있는 값으로 저장된 것들을 버리고 다시 읽기 // 값 읽는 방식이 바뀌면 올려서 다시 읽게
 const FEAT_KEY = "sidiker_feat_v" + FEAT_VER;
 
 let finderOpen = false;
@@ -4687,6 +4687,9 @@ function drawFinder() {
       status = "스티커 읽는 중 " + done + "/" + pool.length;
     else if (liveFeat && !liveFeat.faces.length && !liveFeat.hands.length)
       status = "얼굴이나 손을 비춰 주세요";
+    else if (featFailed.size)
+      status =
+        "스티커 " + featFailed.size + "개를 읽지 못했어요 · Enter로 찍기";
     else status = "표정 · 손동작으로 찾는 중 · Enter로 찍기";
   }
   drawDateBox(
