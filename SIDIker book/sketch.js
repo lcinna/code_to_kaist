@@ -4129,6 +4129,7 @@ let faceLM = null,
   handLM = null;
 let finderLoading = false,
   finderError = false;
+let finderErrMsg = ""; // 무엇 때문에 안 되는지 (찾아보기 칸에 보여줌)
 let liveFeat = null; // 지금 웹캠 표정·손동작
 let lastLiveAt = -9999;
 let finderScores = new Map(); // 스티커 id → 부드럽게 만든 점수 (작을수록 비슷)
@@ -4192,6 +4193,7 @@ async function loadFinderModels() {
   } catch (e) {
     console.error("찾아보기 모델을 불러오지 못했어요", e);
     finderError = true;
+    finderErrMsg = String((e && e.message) || e).slice(0, 60);
     faceLM = handLM = null;
   }
   finderLoading = false;
@@ -4477,8 +4479,10 @@ function finderPool() {
 }
 
 // 한 프레임에 스티커 하나씩만 읽음 (화면이 안 멈추게)
+const featFailed = new Set(); // 이번에 읽다 실패한 스티커 (같은 걸 매 프레임 다시 시도하지 않게)
+
 function analyzeNextSticker() {
-  const c = finderPool().find((x) => !featCache[x.id]);
+  const c = finderPool().find((x) => !featCache[x.id] && !featFailed.has(x.id));
   if (c) analyzeSticker(c);
 }
 
@@ -4489,7 +4493,10 @@ function analyzeSticker(c) {
     featCache[c.id] = readFeatures(cv);
   } catch (e) {
     console.warn("스티커 표정 읽기 실패", e);
-    featCache[c.id] = { faces: [], hands: [] };
+    finderErrMsg =
+      "스티커 읽기 오류: " + String((e && e.message) || e).slice(0, 50);
+    featFailed.add(c.id); // 저장은 안 함 → 새로고침하면 다시 시도
+    return;
   }
   saveFeatCacheSoon();
 }
@@ -4537,7 +4544,8 @@ function takeFinderShot() {
   if (!feat.faces.length && !feat.hands.length)
     showHint("얼굴이나 손이 안 보여요");
   // 아직 안 읽은 스티커도 이 순간 전부 읽어서 비교
-  for (const c of finderPool()) if (!featCache[c.id]) analyzeSticker(c);
+  for (const c of finderPool())
+    if (!featCache[c.id] && !featFailed.has(c.id)) analyzeSticker(c);
   const score = new Map(
     finderPool()
       .filter((c) => featCache[c.id])
@@ -4553,8 +4561,11 @@ function updateLiveFeatures() {
   mirroredFrame(finderCanvas, 640);
   try {
     liveFeat = averagedLive(readFeatures(finderCanvas));
+    finderErrMsg = "";
   } catch (e) {
     console.warn(e);
+    finderErrMsg =
+      "웹캠 인식 오류: " + String((e && e.message) || e).slice(0, 50);
     return;
   }
   // 점수 다시 계산 (부드럽게)
@@ -4650,7 +4661,11 @@ function drawFinder() {
   drawPaper(res.x, res.y, res.w, res.h);
 
   let status = "";
-  if (finderError) status = "찾아보기 모델을 불러오지 못했어요";
+  if (finderError)
+    status =
+      "찾아보기 모델을 불러오지 못했어요" +
+      (finderErrMsg ? " · " + finderErrMsg : "");
+  else if (finderErrMsg) status = finderErrMsg;
   else if (!faceLM) status = "표정 모델을 불러오는 중…";
   else if (finderShot)
     status = "이 표정과 가장 닮은 스티커예요 · Enter 다시 찍기";
@@ -4658,7 +4673,9 @@ function drawFinder() {
     analyzeNextSticker();
     updateLiveFeatures();
     const pool = finderPool();
-    const done = pool.filter((c) => featCache[c.id]).length;
+    const done = pool.filter(
+      (c) => featCache[c.id] || featFailed.has(c.id),
+    ).length;
     if (finderCountdown !== null) status = "그대로 있어요!";
     else if (done < pool.length)
       status = "스티커 읽는 중 " + done + "/" + pool.length;
