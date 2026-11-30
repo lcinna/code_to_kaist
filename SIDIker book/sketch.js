@@ -4178,18 +4178,24 @@ async function loadFinderModels() {
   }
   finderLoading = true;
   try {
-    faceLM = await mpCreate(mpLib.FaceLandmarker, {
-      baseOptions: { modelAssetPath: FACE_MODEL },
-      runningMode: "IMAGE",
-      numFaces: 4,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: true, // 고개 방향을 정확하게
-    });
-    handLM = await mpCreate(mpLib.HandLandmarker, {
-      baseOptions: { modelAssetPath: HAND_MODEL },
-      runningMode: "IMAGE",
-      numHands: 4,
-    });
+    // 얼굴·손 모델을 같이 받고, 둘 다 준비된 다음에야 쓰기 시작
+    //   (전에는 얼굴 모델만 먼저 준비되면 손 모델이 아직 없는 채로 읽으려다 오류가 났음)
+    const [face, hand] = await Promise.all([
+      mpCreate(mpLib.FaceLandmarker, {
+        baseOptions: { modelAssetPath: FACE_MODEL },
+        runningMode: "IMAGE",
+        numFaces: 4,
+        outputFaceBlendshapes: true,
+        outputFacialTransformationMatrixes: true, // 고개 방향을 정확하게
+      }),
+      mpCreate(mpLib.HandLandmarker, {
+        baseOptions: { modelAssetPath: HAND_MODEL },
+        runningMode: "IMAGE",
+        numHands: 4,
+      }),
+    ]);
+    handLM = hand;
+    faceLM = face; // faceLM이 생기는 순간 = 둘 다 준비 완료
   } catch (e) {
     console.error("찾아보기 모델을 불러오지 못했어요", e);
     finderError = true;
@@ -4294,7 +4300,7 @@ function readFeatures(cv) {
   });
   // 가장 큰 얼굴이 먼저 (웹캠에선 이 얼굴로 비교)
   faces.sort((p, q) => q.fw - p.fw);
-  const hr = handLM.detect(cv);
+  const hr = handLM ? handLM.detect(cv) : { landmarks: [] };
   const hands = [];
   for (const lm of hr.landmarks || []) {
     const P = (k) => ({ x: lm[k].x * W, y: lm[k].y * H });
