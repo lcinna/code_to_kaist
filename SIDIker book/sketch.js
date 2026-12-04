@@ -95,12 +95,39 @@ let hintDur = 0;
 
 // ── 사용자 ──────────────────────────────────
 // id는 저장소 파일 이름에 쓰여서 영문으로
+// pin = 비밀번호(생일 4자리)를 그대로 적지 않고 바꿔 둔 값 (SHA-256 of "sidiker:아이디:비밀번호")
+//   코드가 GitHub에 올라가도 생일이 그대로 보이지 않게
 const USERS = [
-  { id: "nayoung", name: "나영", col: "#AF61F6" }, // 보라
-  { id: "dohee", name: "도희", col: "#EE6E3B" }, // 주황
-  { id: "minseo", name: "민서", col: "#FBF259" }, // 노랑
-  { id: "minsol", name: "민솔", col: "#2511F5" }, // 파랑
-  { id: "jaein", name: "재인", col: "#78FF4E" }, // 연두
+  {
+    id: "nayoung",
+    name: "나영",
+    col: "#AF61F6",
+    pin: "c61f5f56fbe500d9c662226bd11a3233c69a2e1198fec85f598ed4e4dbcc3846",
+  }, // 보라
+  {
+    id: "dohee",
+    name: "도희",
+    col: "#EE6E3B",
+    pin: "dd8a621b06c25e474147ba07ab182a0dcc73d36608f4ed91fc902069a0884cef",
+  }, // 주황
+  {
+    id: "minseo",
+    name: "민서",
+    col: "#FBF259",
+    pin: "5a6cb2f3dacdcb9936ed7bd3afe39f7ef87c3ac82fc0cf738cba40ff9605369d",
+  }, // 노랑
+  {
+    id: "minsol",
+    name: "민솔",
+    col: "#2511F5",
+    pin: "9d5425a5d94979f153293477ae8fbca8b9a6c93eaa77ee5d29610fa1047cd8d1",
+  }, // 파랑
+  {
+    id: "jaein",
+    name: "재인",
+    col: "#78FF4E",
+    pin: "016bfac8300494c156dac4573e59c6fcd53d8999c451d40e18b7a296d79c9b72",
+  }, // 연두
 ];
 let me = null; // 지금 고른 사람 id
 
@@ -122,7 +149,9 @@ const BUTTONS = [
 ];
 
 // 콜렉트북
-let bookScroll = 0;
+let bookScroll = 0; // 지금 화면에 보이는 스크롤 위치
+let bookScrollTarget = 0; // 휠로 가려는 위치 (bookScroll이 부드럽게 따라감)
+const BOOK_SCROLL_EASE = 0.35; // 따라가는 빠르기 (1이면 바로)
 let detail = null; // 크게 보고 있는 스티커
 const DETAIL_VEIL = 200; // 크게 보기 뒤 배경을 하얗게 가리는 정도 (0 = 안 가림)
 
@@ -145,6 +174,60 @@ function setup() {
 
   initStorage(); // Supabase 연결 (설정 안 돼 있으면 이 브라우저에만 저장)
 
+  // 스크롤이 바깥 페이지로 새지 않게
+  //   (크롬은 기본으로 휠을 막지 못하게 해 둬서, 창이 작아 바깥 페이지(과제 메뉴 등)가
+  //    스크롤될 수 있으면 앱과 바깥이 같이 움직이며 스크롤이 먹통처럼 느껴짐)
+  document.documentElement.style.overscrollBehavior = "none";
+  document.body.style.overscrollBehavior = "none";
+  // 과제 메뉴 페이지 안(틀, iframe)에서 열렸을 때:
+  //   사파리는 클릭 뒤에 스크롤을 앱이 아니라 바깥 페이지로 보내 버리는 경우가 있음
+  //   → 바깥 페이지(같은 주소라 접근 가능)에서도 스크롤을 받아, 마우스가 앱 위에 있으면 앱을 스크롤
+  try {
+    const frame = window.frameElement;
+    if (frame && window.parent && window.parent !== window) {
+      window.parent.addEventListener(
+        "wheel",
+        (e) => {
+          const r = frame.getBoundingClientRect();
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
+            return;
+          wheelDiag.parent = (wheelDiag.parent || 0) + 1;
+          if (
+            (mode === "book" && !detail) ||
+            (mode === "settings" && settingsPanel)
+          )
+            e.preventDefault();
+          scrollByWheel(e);
+        },
+        { passive: false },
+      );
+    }
+  } catch (e) {
+    // 다른 주소의 페이지 안이면 접근할 수 없음 — 그냥 넘어감
+  }
+
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      wheelDiag.n++;
+      wheelDiag.dy = e.deltaY;
+      wheelDiag.mode = e.deltaMode;
+      wheelDiag.target = (e.target && e.target.tagName) || "?";
+      if (
+        (mode === "book" && !detail) ||
+        (mode === "settings" && settingsPanel)
+      )
+        e.preventDefault();
+      scrollByWheel(e);
+    },
+    { passive: false },
+  );
+
   // 이 기기에서 전에 고른 사람이 있으면 바로 그 사람으로 시작 (로그인 유지)
   try {
     const saved = USERS.find((u) => u.id === localStorage.getItem(ME_KEY));
@@ -160,7 +243,28 @@ function setup() {
     .then(buildLogo, buildLogo);
 }
 
+// 그리는 중에 오류가 한 번 나면 p5가 화면 갱신을 아예 멈춰서(스크롤·버튼 전부 먹통)
+//   → 오류가 나도 다음 프레임은 계속 그리고, 무슨 오류인지 화면에 잠깐 띄움
+let lastDrawError = "";
+// 스크롤 기록 (문제가 생기면 확인용)
+const wheelDiag = { n: 0, p5n: 0, dy: 0, mode: 0, target: "" };
 function draw() {
+  try {
+    drawFrame();
+  } catch (e) {
+    console.error(e);
+    const msg = String((e && e.message) || e);
+    if (msg !== lastDrawError) {
+      lastDrawError = msg;
+      showHint("오류: " + msg.slice(0, 60), 5000);
+    }
+    try {
+      drawingContext.restore(); // 자르기(clip) 등이 남아 있으면 풀어 줌
+    } catch (e2) {}
+  }
+}
+
+function drawFrame() {
   if (video.elt.videoWidth > 0) {
     CAM_W = video.elt.videoWidth;
     CAM_H = video.elt.videoHeight;
@@ -331,7 +435,8 @@ function updateBoard() {
 
   // 붙여둔 스티커 위에서 꼬집으면 다시 집기
   if (!activeCap && rightJustPinched && R.pen) {
-    const hit = stickerAt(R.pen.x, R.pen.y, true); // 내 스티커만 집을 수 있음
+    const B = boardView();
+    const hit = stickerAt(B.x(R.pen.x), B.y(R.pen.y), true); // 내 스티커만 집을 수 있음
     if (hit) {
       activeCap = hit;
       hit.placed = false;
@@ -386,6 +491,44 @@ function placeActive() {
   showHint("붙였어요");
 }
 
+// ── 보드 좌표 ────────────────────────────────
+//   스티커 크기는 "전체 화면일 때" 크기로 고정하고,
+//   창이 좁아지면 스티커끼리의 간격(위치)만 좁혀서 맞춤
+//   가로만: 창이 전체 화면 너비의 70%보다 좁아지면 더 좁히지 않고 양옆이 잘림
+//   (스티커 위치 cx·cy는 카메라 좌표로 저장 — 다른 사람 화면 크기와 상관없이 같은 배치)
+const BOARD_MIN_SCREEN = 0.7; // 가로: 전체 화면 너비의 70%까지 간격으로 맞춤 (세로는 간격 조정 안 함)
+
+function boardView() {
+  const W0 = max((window.screen && screen.width) || width, width); // 전체 화면 너비
+  const H0 = max((window.screen && screen.height) || height, height);
+  const s0 = max(W0 / CAM_W, H0 / CAM_H); // 전체 화면에서 카메라 화면을 꽉 채우는 배율 = 스티커 크기
+  const ox0 = (W0 - CAM_W * s0) / 2,
+    oy0 = (H0 - CAM_H * s0) / 2;
+  const we = max(width, W0 * BOARD_MIN_SCREEN),
+    he = H0; // 세로는 줄이지 않음 (창이 낮아지면 위아래가 잘림)
+  const kx = we / W0,
+    ky = he / H0; // 위치만 줄이는 비율
+  const bx = (width - we) / 2,
+    by = (height - he) / 2; // 그보다 작으면 가운데 기준으로 잘림
+  return {
+    s: s0,
+    x: (cx) => bx + kx * (ox0 + cx * s0),
+    y: (cy) => by + ky * (oy0 + cy * s0),
+    ix: (X) => ((X - bx) / kx - ox0) / s0, // 화면 → 카메라 좌표
+    iy: (Y) => ((Y - by) / ky - oy0) / s0,
+  };
+}
+
+// 스티커 하나를 그 자리(화면 위치)에, 크기는 고정 배율로 그리기
+function withBoardSticker(B, c, fn) {
+  push();
+  translate(B.x(c.cx), B.y(c.cy));
+  scale(B.s);
+  translate(-c.cx, -c.cy);
+  fn();
+  pop();
+}
+
 function drawBoard(v) {
   background(255);
   drawBookBackground(); // 보드 종이 (스티커는 이 위에 붙음)
@@ -397,32 +540,20 @@ function drawBoard(v) {
   drawingContext.rect(paper.x, paper.y, paper.w, paper.h);
   drawingContext.clip();
 
-  push();
-  translate(v.ox, v.oy);
-  scale(v.s);
-  for (const c of boardStickers()) {
-    if (c === activeCap) continue;
-    withStickerRot(c, () => drawCaptionShadow(c, v.s, false)); // 텍스트도 스티커의 일부 → 그림자를 같이 깔고
-    drawCapture(c, v.s);
-    withStickerRot(c, () => drawCaption(c, v.s));
-  }
-  if (activeCap) {
-    withStickerRot(activeCap, () =>
-      drawCaptionShadow(activeCap, v.s, grabbing),
-    );
-    drawCapture(activeCap, v.s, true);
-    withStickerRot(activeCap, () => drawCaption(activeCap, v.s));
-  }
-  pop();
+  const B = boardView();
+  const one = (c, active) =>
+    withBoardSticker(B, c, () => {
+      withStickerRot(c, () => drawCaptionShadow(c, B.s, active && grabbing)); // 텍스트도 스티커의 일부 → 그림자를 같이 깔고
+      drawCapture(c, B.s, active);
+      withStickerRot(c, () => drawCaption(c, B.s));
+    });
+  for (const c of boardStickers()) if (c !== activeCap) one(c, false);
+  if (activeCap) one(activeCap, true);
   drawingContext.restore(); // 자르기 끝
 
   drawBoardDate(); // 날짜는 스티커보다 항상 위
 
-  push();
-  translate(v.ox, v.oy);
-  scale(v.s);
-  drawBoardHands(v.s);
-  pop();
+  drawBoardHands(B);
 
   if (boardStickers().length === 0) {
     noStroke();
@@ -443,15 +574,19 @@ function drawBoard(v) {
   }
 }
 
-// ── 스티커 찾기 (카메라 좌표 기준) ────────────
+// ── 스티커 찾기 (화면 좌표 X, Y) ────────────
 // 위에 있는 것부터 검사
-function stickerAt(px, py, onlyMine = false) {
+function stickerAt(X, Y, onlyMine = false) {
+  const B = boardView();
   const order = boardStickers().filter(
     (c) => c !== activeCap && (!onlyMine || canEdit(c)),
   );
   if (activeCap) order.push(activeCap);
   for (let i = order.length - 1; i >= 0; i--) {
     const c = order[i];
+    // 화면 좌표 → 이 스티커 기준 카메라 좌표 (스티커는 위치만 옮겨지고 크기는 B.s배)
+    const px = c.cx + (X - B.x(c.cx)) / B.s,
+      py = c.cy + (Y - B.y(c.cy)) / B.s;
     // 스티커 각도만큼 되돌린 좌표에서 검사
     let qx = px,
       qy = py;
@@ -470,7 +605,7 @@ function stickerAt(px, py, onlyMine = false) {
     const inHole = (c.holes || []).some((poly) => pointInPolygon(lx, ly, poly));
     if (inside && !inHole) return c;
     // 붙어 있는 텍스트 박스도 같은 스티커 (클릭·꼬집기 모두)
-    const cap = captionRect(c, viewTransform().s);
+    const cap = captionRect(c, B.s);
     if (
       cap &&
       qx >= cap.x &&
@@ -1038,26 +1173,46 @@ function drawBookBackground() {
 // 흰 종이 한 장 + 바깥에만 드리우는 그림자 (보드 종이, 콜렉트북 칸 종이 공용)
 //   스티커와 같은 진하기·방향(오른쪽 아래), 크기만 PAPER_SHADOW_SCALE배
 function drawPaper(x, y, w, h) {
-  const ctx = drawingContext;
+  const sp = paperSprite(w, h);
+  drawingContext.drawImage(sp.cv, x - sp.m, y - sp.m, sp.W, sp.H);
+}
+
+// 종이 + 그림자를 크기별로 한 번만 그려 둠 (매 프레임 흐림 그림자를 다시 계산하지 않게)
+const paperCache = new Map();
+function paperSprite(w, h) {
   const dpr = pixelDensity();
+  const key = w.toFixed(1) + "|" + h.toFixed(1) + "|" + dpr;
+  let sp = paperCache.get(key);
+  if (sp) return sp;
   const k = PAPER_SHADOW_SCALE;
+  const m = ceil(
+    SHADOW_BLUR * k * 2 + max(SHADOW_OFFSET.x, SHADOW_OFFSET.y) * k + 4,
+  );
+  const W = w + m * 2,
+    H = h + m * 2;
+  const cv = document.createElement("canvas");
+  cv.width = ceil(W * dpr);
+  cv.height = ceil(H * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.scale(dpr, dpr);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, width, height);
-  ctx.rect(x, y, w, h);
+  ctx.rect(0, 0, W, H);
+  ctx.rect(m, m, w, h);
   ctx.clip("evenodd"); // 종이 안쪽엔 그림자가 안 들어가게 잘라냄
   ctx.shadowColor = "rgba(0,0,0," + STICKER_SHADOW + ")";
   ctx.shadowBlur = SHADOW_BLUR * k * dpr;
   ctx.shadowOffsetX = SHADOW_OFFSET.x * k * dpr;
   ctx.shadowOffsetY = SHADOW_OFFSET.y * k * dpr;
   ctx.fillStyle = "#000";
-  ctx.fillRect(x, y, w, h);
+  ctx.fillRect(m, m, w, h);
   ctx.restore();
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0)";
   ctx.fillStyle = "#fff";
-  ctx.fillRect(x, y, w, h);
-  ctx.restore();
+  ctx.fillRect(m, m, w, h);
+  sp = { cv, m, W, H };
+  if (paperCache.size > 20) freeCanvases(paperCache);
+  paperCache.set(key, sp);
+  return sp;
 }
 
 // 종이 아래 가운데: 오늘 날짜 (검정 직사각형 + 흰 글씨 + 스티커와 같은 그림자)
@@ -1136,24 +1291,28 @@ function currentColor() {
 }
 
 // 보드 위 손 표시 — 들어와 있는 사람 색
-function drawBoardHands(s) {
+function drawBoardHands(B) {
   const col = currentColor();
   textFont("sans-serif");
 
-  // 왼손: 엄지·검지 두 점 + 사이 선 = 크기 조절
+  // 왼손: 엄지·검지 두 점 + 사이 선 = 크기 조절 (화면 좌표로 옮겨서 그림)
   const L = handState.Left;
   if (L.info) {
     const f = L.info;
+    const tx = B.x(f.tx),
+      ty = B.y(f.ty),
+      ix = B.x(f.ix),
+      iy = B.y(f.iy);
     stroke(col);
-    strokeWeight(3 / s);
-    line(f.tx, f.ty, f.ix, f.iy);
+    strokeWeight(3);
+    line(tx, ty, ix, iy);
     noFill();
-    strokeWeight(4 / s);
-    circle(f.tx, f.ty, 22 / s);
-    circle(f.ix, f.iy, 22 / s);
+    strokeWeight(4);
+    circle(tx, ty, 22);
+    circle(ix, iy, 22);
     noStroke();
     fill(col);
-    textSize(13 / s);
+    textSize(13);
     textAlign(CENTER, BOTTOM);
     const label = activeCap
       ? "L  " +
@@ -1162,22 +1321,24 @@ function drawBoardHands(s) {
         round(degrees(activeCap.rot || 0)) +
         "°"
       : "L";
-    text(label, (f.tx + f.ix) / 2, min(f.ty, f.iy) - 16 / s);
+    text(label, (tx + ix) / 2, min(ty, iy) - 16);
   }
 
   // 오른손: 꼬집으면 꽉 찬 원, 아니면 테두리 원
   const R = handState.Right;
   if (R.pen) {
-    strokeWeight(4 / s);
+    const px = B.x(R.pen.x),
+      py = B.y(R.pen.y);
+    strokeWeight(4);
     stroke(col);
     if (R.pinched) fill(col);
     else noFill();
-    circle(R.pen.x, R.pen.y, (R.pinched ? 26 : 34) / s);
+    circle(px, py, R.pinched ? 26 : 34);
     noStroke();
     fill(col);
-    textSize(13 / s);
+    textSize(13);
     textAlign(CENTER, BOTTOM);
-    text("R", R.pen.x, R.pen.y - 24 / s);
+    text("R", px, py - 24);
   }
 }
 
@@ -1365,8 +1526,7 @@ function drawButtons() {
     // 찾아보기 중엔 버튼 위에서만 손 모양 (뒤 화면은 무시)
   } else {
     if (!pointer && mode === "board") {
-      const p = screenToCam(mouseX, mouseY);
-      pointer = overMenuBtn() || !!stickerAt(p.x, p.y, true);
+      pointer = overMenuBtn() || !!stickerAt(mouseX, mouseY, true);
     }
     if (!pointer && mode === "book" && !detail)
       pointer = bookIndexAt(mouseX, mouseY) >= 0 || !!bookTabAt(mouseX, mouseY);
@@ -1446,6 +1606,8 @@ function drawButtons() {
 // 같은 버튼을 다시 누르면 홈으로
 function setMode(target) {
   mode = mode === target && target !== "pick" ? "home" : target;
+  updateHandDetection();
+  if (mode === "pick") resetPin(); // 사람 고르기로 돌아가면 비밀번호부터 다시
   finderOpen = mode === "finder";
   if (finderOpen) resetFinder();
   settingsPanel = null;
@@ -1459,7 +1621,26 @@ function setMode(target) {
   grabbing = false;
   if (mode === "book") {
     if (!bookOwner) bookOwner = me; // 처음엔 내 콜렉트북
-    bookScroll = bookMaxScroll(); // 가장 최근(맨 아래)부터
+    bookScroll = bookScrollTarget = bookMaxScroll(); // 가장 최근(맨 아래)부터
+  }
+}
+
+// 손 인식은 홈(손가락 보강)과 보드(손 조작)에서만 돌림
+//   콜렉트북·설정·찾아보기에선 멈춰서 화면(스크롤 등)이 더 부드럽게
+let handDetecting = true;
+function updateHandDetection() {
+  return; // 멈췄다 다시 켜면 손 인식이 안 돌아오는 경우가 있어서, 항상 켜 둠
+  const need = mode === "home" || mode === "board";
+  if (!handPose || need === handDetecting) return;
+  try {
+    if (need) handPose.detectStart(video, (results) => (hands = results));
+    else if (handPose.detectStop) {
+      handPose.detectStop();
+      hands = [];
+    } else return;
+    handDetecting = need;
+  } catch (e) {
+    console.warn("손 인식 켜기/끄기 실패", e);
   }
 }
 
@@ -1497,7 +1678,7 @@ function mouseReleased() {
   if (tab) {
     bookOwner = tab; // 다른 콜렉트북으로
     ownerMenuOpen = false;
-    bookScroll = bookMaxScroll();
+    bookScroll = bookScrollTarget = bookMaxScroll();
     return;
   }
   if (ownerMenuOpen) {
@@ -1505,7 +1686,10 @@ function mouseReleased() {
     return;
   }
   const i = bookIndexAt(mouseX, mouseY);
-  if (i >= 0) detail = bookStickers()[i];
+  if (i >= 0) {
+    detail = bookStickers()[i];
+    wheelDiag.applied = "detail 열림(클릭)";
+  }
 }
 
 function mousePressed() {
@@ -1515,7 +1699,7 @@ function mousePressed() {
 
   if (mode === "pick") {
     const u = pickerAt(mouseX, mouseY);
-    if (u) pickUser(u);
+    if (u) startPin(u); // 이름을 누르면 비밀번호 입력
     return;
   }
 
@@ -1573,8 +1757,7 @@ function mousePressed() {
   if (textInput) return; // 입력창 밖 클릭은 입력창만 닫힘
 
   // 스티커 클릭 → 메뉴 열기, 빈 곳 클릭 → 메뉴 닫기
-  const p = screenToCam(mouseX, mouseY);
-  const hit = stickerAt(p.x, p.y, true); // 메뉴는 내 스티커에만
+  const hit = stickerAt(mouseX, mouseY, true); // 메뉴는 내 스티커에만
   if (hit) {
     menu = {
       cap: hit,
@@ -2287,12 +2470,16 @@ const COUNTDOWN_MS = 3000; // Enter 후 촬영까지
 let nextColor = null; // 다음 스티커 테두리 색 = 점선 색
 let previewPolys = [];
 let previewAt = 0;
+let previewSmall = null; // 미리보기용 작은 프레임 (재사용)
 let countdownStart = null; // Enter 누른 시각
 
 // 지금 화면에서 잘릴 영역 외곽선 계산
 function computePreview(cell) {
   const G = gridOf(cell);
-  const small = makeSmall(video.elt);
+  // 같은 캔버스를 계속 재사용 (사파리는 버린 캔버스 메모리를 늦게 돌려줘서
+  //   0.15초마다 새로 만들면 메모리가 계속 쌓여 화면이 멈출 수 있음)
+  if (!previewSmall) previewSmall = document.createElement("canvas");
+  const small = makeSmall(video.elt, previewSmall);
   const all = segPerson(small, G);
   if (!all) return [];
   addHandShapes(all, G);
@@ -2700,12 +2887,17 @@ function updateDragOverlay() {
     dragCap = null;
     return;
   }
+  if (hit && !exportDataURL(hit.c)) hit = null; // PNG를 못 만드는 스티커는 끌기 생략
+  if (!hit) {
+    dragEl.style.display = "none";
+    dragCap = null;
+    return;
+  }
   if (
     dragCap !== hit.c ||
     (hit.c.exportObjURL && dragEl.src !== hit.c.exportObjURL)
   ) {
     dragCap = hit.c;
-    exportDataURL(hit.c);
     // 사파리: 다른 브라우저(크롬의 인스타 창)에서도 열리는 data 주소를 씀
     //         (blob 주소는 사파리 안에서만 열려서 크롬 쪽 확장 프로그램이 못 읽음)
     // 크롬: 파일처럼 다뤄지는 blob 주소
@@ -2788,6 +2980,17 @@ function setGhost(dt, c) {
 // 내보내는 PNG: 테두리 없이 오려낸 사진만, 투명 배경 (스티커마다 한 번만 만들어 둠)
 function exportDataURL(c) {
   if (c.exportURL) return c.exportURL;
+  if (c.exportFailed) return null;
+  try {
+    return makeExport(c);
+  } catch (e) {
+    console.warn("PNG 만들기 실패", e);
+    c.exportFailed = true;
+    return null;
+  }
+}
+
+function makeExport(c) {
   const cv = document.createElement("canvas");
   cv.width = c.w;
   cv.height = c.h;
@@ -2885,12 +3088,12 @@ function drawPicker() {
   noStroke();
   fill(0);
   textAlign(CENTER, CENTER);
-  textSize(34);
-  text("누구세요?", width / 2, height / 2 - 120);
+  textSize(30); // 사람 이름과 같은 크기
+  text("누구세요?", width / 2, height / 2 - 150);
 
   const hoverU = pickerAt(mouseX, mouseY);
   for (const r of pickerRects()) {
-    const hover = hoverU === r.u;
+    const hover = hoverU === r.u || (pinUser && pinUser.id === r.u.id); // 고른 사람은 색으로 채워 둠
     // 스티커처럼: 그 사람 색 굵은 테두리, 올리면 색으로 채움
     const ctx = drawingContext;
     const pPath = () => {
@@ -2916,6 +3119,8 @@ function drawPicker() {
   }
   textStyle(NORMAL);
 
+  drawPinEntry(); // 고른 사람이 있으면 아래에 비밀번호 칸
+
   if (!storageReady && !storageError && storageRemote) {
     fill(150);
     textSize(14);
@@ -2925,6 +3130,136 @@ function drawPicker() {
 
 const ME_KEY = "sidiker_me"; // 이 기기에서 마지막으로 고른 사람 (새로고침해도 유지)
 
+// ─────────────────────────────────────────────
+// 비밀번호 — 이름을 고르면 아래에 4칸이 나오고, 생일 4자리를 입력해야 들어감
+//   숫자 키로 입력 · Backspace 지우기 · 같은 이름 한 번 더 누르면 취소 · 다른 이름을 누르면 그 사람으로
+// ─────────────────────────────────────────────
+const PIN_LEN = 4;
+let pinUser = null; // 비밀번호 입력 중인 사람
+let pinDigits = ""; // 지금까지 입력한 숫자
+let pinWrongAt = -9999; // 틀린 시각 (칸이 흔들림)
+let pinChecking = false;
+
+function resetPin() {
+  pinUser = null;
+  pinDigits = "";
+  pinChecking = false;
+}
+
+function startPin(u) {
+  if (pinChecking) return;
+  if (pinUser && pinUser.id === u.id) {
+    resetPin(); // 같은 이름을 한 번 더 누르면 취소
+    return;
+  }
+  pinUser = u;
+  pinDigits = "";
+}
+
+function pinKey() {
+  if (!pinUser || pinChecking) return;
+  if (keyCode === BACKSPACE) {
+    pinDigits = pinDigits.slice(0, -1);
+    return;
+  }
+  // 숫자: 위쪽 숫자 줄 또는 오른쪽 숫자 패드 (한글 입력 상태여도 됨)
+  let d = null;
+  if (keyCode >= 48 && keyCode <= 57) d = String(keyCode - 48);
+  else if (keyCode >= 96 && keyCode <= 105) d = String(keyCode - 96);
+  if (d === null || pinDigits.length >= PIN_LEN) return;
+  pinDigits += d;
+  if (pinDigits.length === PIN_LEN) checkPin();
+}
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(str),
+  );
+  return Array.from(new Uint8Array(buf), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function checkPin() {
+  const u = pinUser;
+  if (!window.crypto || !crypto.subtle) {
+    showHint("https 주소(또는 127.0.0.1)에서 열어 주세요");
+    pinDigits = "";
+    return;
+  }
+  pinChecking = true;
+  const ok = (await sha256Hex("sidiker:" + u.id + ":" + pinDigits)) === u.pin;
+  pinChecking = false;
+  if (pinUser !== u) return; // 확인하는 사이 다른 사람을 골랐으면 무시
+  if (ok) {
+    resetPin();
+    pickUser(u);
+  } else {
+    pinWrongAt = millis();
+    pinDigits = "";
+    showHint("비밀번호가 틀렸어요");
+  }
+}
+
+const PIN_BAR = { w: 150, h: 36 }; // 비밀번호 바 크기
+const PIN_LABEL_GAP = 20; // 안내 문구와 바 사이 간격 (px)
+
+function pinBarRect() {
+  const pr = pickerRects()[0];
+  return {
+    x: width / 2 - PIN_BAR.w / 2,
+    y: pr.y + pr.h + 72, // 이름 칸들 아래, 안내 문구 밑
+    w: PIN_BAR.w,
+    h: PIN_BAR.h,
+  };
+}
+
+// 고른 사람 색 바 하나 + 흰 글씨 (노랑·연두는 검은 글씨)
+//   입력한 자리는 ●, 남은 자리는 _ 로 보여줌 (숫자는 안 보이게)
+function drawPinEntry() {
+  if (!pinUser) return;
+  const col = pinUser.col;
+  const r = pinBarRect();
+  const ctx = drawingContext;
+
+  // 안내 문구
+  noStroke();
+  fill(0);
+  textFont("Pretendard");
+  textStyle(BOLD);
+  textSize(18);
+  textAlign(CENTER, BASELINE);
+  text(
+    pinUser.name + "의 생일 4자리를 입력해 주세요",
+    width / 2,
+    r.y - PIN_LABEL_GAP,
+  );
+
+  // 틀리면 잠깐 좌우로 흔들림
+  const age = millis() - pinWrongAt;
+  const x = r.x + (age < 400 ? sin(age * 0.09) * 10 * (1 - age / 400) : 0);
+  const path = () => {
+    ctx.beginPath();
+    ctx.rect(x, r.y, r.w, r.h);
+  };
+  uiShadow(ctx, path, col, 0.01);
+  fill(col);
+  rect(x, r.y, r.w, r.h);
+
+  // ● ● _ _
+  const marks = Array.from({ length: PIN_LEN }, (_, i) =>
+    i < pinDigits.length ? "●" : "_",
+  ).join("   ");
+  fill(textColorFor(col));
+  textStyle(BOLD);
+  textSize(16);
+  textAlign(CENTER, CENTER);
+  text(marks, x + r.w / 2, r.y + r.h / 2);
+  textStyle(NORMAL);
+  shineInPath(ctx, path, shineProgress());
+}
+
 function pickUser(u) {
   me = u.id;
   try {
@@ -2933,6 +3268,7 @@ function pickUser(u) {
   nextColor = u.col; // 미리보기 점선도 내 색
   bookOwner = me;
   mode = "home";
+  updateHandDetection();
   showHint(u.name + "(으)로 시작해요");
 }
 
@@ -3058,9 +3394,9 @@ function drawBookTitle() {
   fill(0);
   textFont("Pretendard");
   textStyle(BOLD);
-  textSize(28);
+  textSize(30); // "누구세요?"와 같은 크기
   textAlign(LEFT, BASELINE);
-  text(title, 24, BTN.margin + BTN.h + 58);
+  text(title, bookLayout().marginX, BTN.margin + BTN.h + 58); // 맨 왼쪽 스티커 칸과 왼쪽 맞춤
   textStyle(NORMAL);
 }
 
@@ -3158,7 +3494,7 @@ function applyRow(row) {
   }
   if (pendingLoads.has(row.id)) return;
   pendingLoads.add(row.id);
-  loadImage(
+  loadRemoteImage(
     publicUrl(row.image_path),
     (img) => {
       pendingLoads.delete(row.id);
@@ -3182,6 +3518,30 @@ function applyRow(row) {
   );
 }
 const pendingLoads = new Set();
+
+// 공용 저장소 사진을 내려받아 이 페이지 주소(blob:)로 불러옴
+//   사파리는 다른 주소 사진을 캔버스에 그리면 "오염된 캔버스"가 돼서
+//   PNG 내보내기·찾아보기 읽기에서 오류가 날 수 있음 → 내려받아 쓰면 항상 안전
+async function loadRemoteImage(url, ok, fail) {
+  try {
+    const res = await fetch(url, { mode: "cors", cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const objURL = URL.createObjectURL(await res.blob());
+    loadImage(
+      objURL,
+      (img) => {
+        URL.revokeObjectURL(objURL);
+        ok(img);
+      },
+      (e) => {
+        URL.revokeObjectURL(objURL);
+        fail(e);
+      },
+    );
+  } catch (e) {
+    fail(e);
+  }
+}
 
 async function syncFromRemote() {
   const { data, error } = await sb.from(TABLE).select("*").order("id");
@@ -3681,6 +4041,8 @@ function bookIndexAt(mx, my) {
 }
 
 // 스티커(테두리 포함, 텍스트 제외)를 사각형 안에 비율 유지해서 맞춰 그리기
+//   그림자·테두리·사진은 크기별로 한 번만 그려 두고(스프라이트) 매 프레임엔 붙이기만 함
+//   → 콜렉트북·찾아보기에서 스티커가 많아도 스크롤이 버벅이지 않게
 function drawStickerFit(c, rx, ry, rw, rh) {
   const pad = BORDER_WEIGHT; // 테두리(사진 바깥으로 나옴)가 칸 밖으로 안 나가게
   const f = min((rw - pad * 2) / c.w, (rh - pad * 2) / c.h);
@@ -3688,55 +4050,92 @@ function drawStickerFit(c, rx, ry, rw, rh) {
   const dh = c.h * f;
   const dx = rx + (rw - dw) / 2;
   const dy = ry + (rh - dh) / 2;
-  push();
-  translate(dx, dy);
-  scale(f);
-  translate(-c.x, -c.y);
-  // 그림자 (보드 스티커와 같게, 테두리 포함한 모양)
-  {
-    const ctx = drawingContext;
-    const dpr = pixelDensity();
-    const path = () => {
-      ctx.beginPath();
-      for (const poly of outlinesOf(c)) {
-        poly.forEach((p, k) =>
-          k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
-        );
-        ctx.closePath();
-      }
-    };
-    stickerShadow(
-      ctx,
-      path,
-      c.col,
-      SHADOW_BLUR * dpr,
-      SHADOW_OFFSET.x * dpr,
-      SHADOW_OFFSET.y * dpr,
-      STICKER_SHADOW,
-      (BORDER_WEIGHT * 2) / f,
-    );
+  const sp = stickerSprite(c, f);
+  if (sp) drawingContext.drawImage(sp.cv, dx - sp.m, dy - sp.m, sp.W, sp.H);
+  // 화면을 흐르는 빛 (지나가는 동안만)
+  const p = shineProgress();
+  if (p !== null) {
+    push();
+    translate(dx, dy);
+    scale(f);
+    translate(-c.x, -c.y);
+    drawShine(drawingContext, c, p);
+    pop();
   }
-  // 테두리 먼저(두 배 두께) → 사진을 덮어서 테두리가 바깥쪽에만 보이게
-  noFill();
-  stroke(c.col);
-  strokeWeight((BORDER_WEIGHT * 2) / f);
-  strokeJoin(ROUND);
-  for (const poly of outlinesOf(c)) {
-    beginShape();
-    for (const p of poly) vertex(p.x, p.y);
-    endShape(CLOSE);
-  }
-  image(c.img, c.x, c.y, c.w, c.h);
-  drawShine(drawingContext, c, shineProgress()); // 화면을 흐르는 빛
-  pop();
   return { x: dx, y: dy, w: dw, h: dh };
+}
+
+const spriteCache = new Map();
+// 사파리는 캔버스 메모리 한도가 있어서, 버릴 땐 크기를 0으로 만들어 바로 돌려줌
+function freeCanvases(cache) {
+  for (const sp of cache.values()) {
+    sp.cv.width = 0;
+    sp.cv.height = 0;
+  }
+  cache.clear();
+}
+function stickerSprite(c, f) {
+  const src = c.img && (c.img.canvas || c.img.elt);
+  if (!src) return null;
+  const dpr = pixelDensity();
+  const key = c.id + "|" + f.toFixed(4) + "|" + dpr;
+  let sp = spriteCache.get(key);
+  if (sp) return sp;
+  const m = ceil(
+    BORDER_WEIGHT + SHADOW_BLUR * 2 + max(SHADOW_OFFSET.x, SHADOW_OFFSET.y) + 4,
+  ); // 그림자 들어갈 여백
+  const W = c.w * f + m * 2,
+    H = c.h * f + m * 2;
+  const cv = document.createElement("canvas");
+  cv.width = ceil(W * dpr);
+  cv.height = ceil(H * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.translate(m, m);
+  ctx.scale(f, f);
+  ctx.translate(-c.x, -c.y);
+  const path = () => {
+    ctx.beginPath();
+    for (const poly of outlinesOf(c)) {
+      poly.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+    }
+  };
+  const bw = (BORDER_WEIGHT * 2) / f;
+  // 그림자 (보드 스티커와 같게, 테두리 포함한 모양)
+  stickerShadow(
+    ctx,
+    path,
+    c.col,
+    SHADOW_BLUR * dpr,
+    SHADOW_OFFSET.x * dpr,
+    SHADOW_OFFSET.y * dpr,
+    STICKER_SHADOW,
+    bw,
+  );
+  // 테두리 먼저(두 배 두께) → 사진을 덮어서 테두리가 바깥쪽에만 보이게
+  path();
+  ctx.strokeStyle = c.col;
+  ctx.lineWidth = bw;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, c.x, c.y, c.w, c.h);
+  sp = { cv, m, W, H };
+  if (spriteCache.size > 120) freeCanvases(spriteCache);
+  spriteCache.set(key, sp);
+  return sp;
 }
 
 function drawBook() {
   background(255);
   drawBookTitle();
   const list = bookStickers();
-  bookScroll = constrain(bookScroll, 0, bookMaxScroll());
+  const maxS = bookMaxScroll();
+  bookScrollTarget = constrain(bookScrollTarget, 0, maxS);
+  bookScroll = lerp(bookScroll, bookScrollTarget, BOOK_SCROLL_EASE);
+  if (abs(bookScroll - bookScrollTarget) < 0.5) bookScroll = bookScrollTarget;
+  bookScroll = constrain(bookScroll, 0, maxS);
 
   dragTargets = []; // 이번 프레임에 그린 스티커 위치 (끌어다 놓기용)
   for (let i = 0; i < list.length; i++) {
@@ -3886,14 +4285,35 @@ function drawDetail(c) {
   }
 }
 
+// p5의 휠 처리는 쓰지 않음 (사파리에서 값이 안 들어오는 경우가 있어서) — 아래 scrollByWheel이 처리
 function mouseWheel(e) {
-  if (mode === "settings" && settingsPanel) {
-    settingsScroll = constrain(settingsScroll + e.delta, 0, docMaxScroll); // 사용 방법 · 확장 프로그램 글 스크롤
+  wheelDiag.p5n++;
+  if ((mode === "book" && !detail) || (mode === "settings" && settingsPanel))
     return false;
+}
+
+// 휠·트랙패드 스크롤 (브라우저가 주는 deltaY를 바로 씀)
+function scrollByWheel(e) {
+  // 트랙패드(작은 값)·마우스 휠(줄 단위) 모두 같은 느낌으로
+  const raw = Number(e.deltaY) || 0;
+  const dy =
+    e.deltaMode === 1 ? raw * 32 : e.deltaMode === 2 ? raw * height : raw;
+  wheelDiag.applied = "skip";
+  if (mode === "settings" && settingsPanel) {
+    settingsScroll = constrain(settingsScroll + dy, 0, docMaxScroll); // 사용 방법 · 확장 프로그램 글 스크롤
+    wheelDiag.applied = "settings";
+    return;
   }
-  if (mode !== "book" || detail || finderOpen) return;
-  bookScroll = constrain(bookScroll + e.delta, 0, bookMaxScroll());
-  return false; // 페이지 자체 스크롤 막기
+  if (mode !== "book" || detail || finderOpen) {
+    wheelDiag.applied =
+      "skip:" +
+      mode +
+      (detail ? " detail" : "") +
+      (finderOpen ? " finder" : "");
+    return;
+  }
+  bookScrollTarget = constrain(bookScrollTarget + dy, 0, bookMaxScroll());
+  wheelDiag.applied = "book " + round(bookScrollTarget);
 }
 
 // 검은 박스 + 흰 글씨 "0000년 00월 00일"
@@ -3916,7 +4336,10 @@ function drawDateTag(x, y, label, size = 15, h = 34, minW = 0) {
 // 한글 입력 상태에서도 되도록 keyCode 사용
 function keyPressed() {
   if (textInput) return; // 텍스트 입력 중엔 단축키 끔
-  if (mode === "pick") return;
+  if (mode === "pick") {
+    pinKey(); // 비밀번호 입력
+    return;
+  }
   if (keyCode === 85) {
     // U: 사람 다시 고르기
     setMode("pick");
@@ -4848,10 +5271,10 @@ function drawRoughButton(r, filled) {
 const HELP_DOC = [
   { h: "시작" },
   {
-    li: "처음 화면에서 내 이름을 누르면 시작해요. 사람마다 스티커 테두리 색이 정해져 있어요.",
+    li: "처음 화면에서 내 이름을 누르고, 비밀번호(내 생일 4자리, 예: 3월 7일 → 0307)를 입력하면 시작해요. 사람마다 스티커 테두리 색이 정해져 있어요.",
   },
   {
-    li: "한 번 고르면 이 기기에선 새로고침해도 그대로 유지돼요. 다른 사람으로 바꾸려면 설정 → 로그아웃 (또는 U 키).",
+    li: "한 번 들어가면 이 기기에선 새로고침해도 그대로 유지돼요. 다른 사람으로 바꾸려면 설정 → 로그아웃 (또는 U 키) 후 다시 비밀번호를 입력해요.",
   },
   { h: "스티커 만들기 (홈)" },
   {
@@ -5152,6 +5575,7 @@ function drawSettings() {
 function logout() {
   if (activeCap) placeActive(); // 들고 있던 스티커는 그 자리에 붙여 두고
   setMode("pick");
+  resetPin();
   me = null;
   bookOwner = null;
   try {
