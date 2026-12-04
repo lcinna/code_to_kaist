@@ -153,6 +153,7 @@ let bookScroll = 0; // 지금 화면에 보이는 스크롤 위치
 let bookScrollTarget = 0; // 휠로 가려는 위치 (bookScroll이 부드럽게 따라감)
 const BOOK_SCROLL_EASE = 0.35; // 따라가는 빠르기 (1이면 바로)
 let detail = null; // 크게 보고 있는 스티커
+const DETAIL_TOP_GAP = 48; // 크게 보기: 로고·버튼 줄 아래로 띄우는 거리 (px)
 const DETAIL_VEIL = 200; // 크게 보기 뒤 배경을 하얗게 가리는 정도 (0 = 안 가림)
 
 function preload() {
@@ -496,26 +497,31 @@ function placeActive() {
 //   창이 좁아지면 스티커끼리의 간격(위치)만 좁혀서 맞춤
 //   가로만: 창이 전체 화면 너비의 70%보다 좁아지면 더 좁히지 않고 양옆이 잘림
 //   (스티커 위치 cx·cy는 카메라 좌표로 저장 — 다른 사람 화면 크기와 상관없이 같은 배치)
-const BOARD_MIN_SCREEN = 0.7; // 가로: 전체 화면 너비의 70%까지 간격으로 맞춤 (세로는 간격 조정 안 함)
+const BOARD_MIN_SCREEN = 0.7; // 가로: 전체 화면 너비의 70%까지 간격으로 맞춤
 
 function boardView() {
-  const W0 = max((window.screen && screen.width) || width, width); // 전체 화면 너비
-  const H0 = max((window.screen && screen.height) || height, height);
-  const s0 = max(W0 / CAM_W, H0 / CAM_H); // 전체 화면에서 카메라 화면을 꽉 채우는 배율 = 스티커 크기
+  // 브라우저 창을 화면 가득 키웠을 때의 앱 크기 = 지금 크기 + (화면 크기 − 지금 브라우저 창 크기)
+  //   (주소창·메뉴 같은 브라우저 부분은 빼고 계산 → 창을 최대로 키우면 줄어드는 게 없음)
+  const scr = window.screen || {};
+  const W0 = width + max(0, (scr.availWidth || 0) - (window.outerWidth || 0));
+  const H0 =
+    height + max(0, (scr.availHeight || 0) - (window.outerHeight || 0));
+  const s0 = max(W0 / CAM_W, H0 / CAM_H); // 창을 최대로 했을 때 카메라 화면을 꽉 채우는 배율
   const ox0 = (W0 - CAM_W * s0) / 2,
     oy0 = (H0 - CAM_H * s0) / 2;
-  const we = max(width, W0 * BOARD_MIN_SCREEN),
-    he = H0; // 세로는 줄이지 않음 (창이 낮아지면 위아래가 잘림)
-  const kx = we / W0,
-    ky = he / H0; // 위치만 줄이는 비율
-  const bx = (width - we) / 2,
-    by = (height - he) / 2; // 그보다 작으면 가운데 기준으로 잘림
+  // 화면(창)이 줄어든 만큼 스티커도 작아짐 — 창 높이 기준
+  //   (창을 위아래로든 대각선으로든 줄이면 스티커 크기와 세로 위치가 같이 줄어듦)
+  const k = min(1, height / H0);
+  // 가로 위치(간격): 창 너비가 전체 화면의 70%가 될 때까지 간격만 좁히고, 더 좁으면 양옆이 잘림
+  const we = max(width, W0 * BOARD_MIN_SCREEN);
+  const kx = we / W0;
+  const bx = (width - we) / 2;
   return {
-    s: s0,
+    s: s0 * k, // 스티커 크기 배율
     x: (cx) => bx + kx * (ox0 + cx * s0),
-    y: (cy) => by + ky * (oy0 + cy * s0),
+    y: (cy) => k * (oy0 + cy * s0),
     ix: (X) => ((X - bx) / kx - ox0) / s0, // 화면 → 카메라 좌표
-    iy: (Y) => ((Y - by) / ky - oy0) / s0,
+    iy: (Y) => (Y / k - oy0) / s0,
   };
 }
 
@@ -2404,7 +2410,7 @@ function fillPolygonGrid(m, G, pts) {
 }
 
 // 합친 격자 → 떨어진 덩어리별 외곽선들 (거울 좌표)
-function buildPolys(all, G) {
+function buildPolys(all, G, px) {
   const { gw, gh, cell } = G;
   // 다듬기: 틈 메우기 → 떨어진 덩어리(사람)별로 나누기
   const g = closeMask(all, gw, gh, max(1, round(4 / cell)));
@@ -2435,6 +2441,8 @@ function buildPolys(all, G) {
       gw,
       gh,
       part.size * HOLE_KEEP,
+      px,
+      cell,
     );
     const outer = toPoly(filled);
     if (!outer) continue;
@@ -2455,7 +2463,7 @@ function cutoutOutline(frame) {
   const all = segPerson(small, G);
   if (!all) return null;
   addHandShapes(all, G);
-  return buildPolys(all, G);
+  return buildPolys(all, G, framePixels(small, G));
 }
 
 // ─────────────────────────────────────────────
@@ -2483,7 +2491,7 @@ function computePreview(cell) {
   const all = segPerson(small, G);
   if (!all) return [];
   addHandShapes(all, G);
-  return buildPolys(all, G);
+  return buildPolys(all, G, framePixels(small, G));
 }
 
 function updatePreview() {
@@ -2644,7 +2652,9 @@ function components(m, w, h) {
 }
 
 // 바깥과 이어지지 않은 빈 곳(팔과 몸 사이 구멍 등)을 채움
-function fillHoles(m, w, h) {
+// seedBottom = false: 아래 테두리는 막힌 걸로 봄 (몸 아래쪽이 화면 끝에 걸쳐 있을 때,
+//   몸 사이 아래로 열린 곳도 "몸 안쪽"으로 찾기 위해)
+function fillHoles(m, w, h, seedBottom = true) {
   const outside = new Uint8Array(m.length);
   const stack = [];
   const push = (i) => {
@@ -2655,7 +2665,7 @@ function fillHoles(m, w, h) {
   };
   for (let x = 0; x < w; x++) {
     push(x);
-    push((h - 1) * w + x);
+    if (seedBottom) push((h - 1) * w + x);
   }
   for (let y = 0; y < h; y++) {
     push(y * w);
@@ -2674,19 +2684,105 @@ function fillHoles(m, w, h) {
 }
 
 // 덩어리 안의 빈 곳 중 작은 건 메우고, minSize 이상인 큰 빈 곳은 따로 돌려줌
-function splitHoles(m, w, h, minSize) {
-  const filledAll = fillHoles(m, w, h);
-  const holeMask = filledAll.map((v, i) => (v && !m[i] ? 1 : 0));
+// 덩어리 안의 빈 곳 정리
+//   작은 구멍 → 메움 / 큰 빈 곳 → 배경이면 뚫고, 사물(손에 든 컵 등)이면 메움
+//   사람 인식은 손에 든 물건을 "배경"으로 보고 구멍을 내기 쉬워서,
+//   빈 곳의 색이 사람 바로 바깥 배경 색과 다르면 사물로 보고 스티커에 남김
+//   px: 프레임 색을 읽는 함수 (없으면 예전처럼 큰 빈 곳은 다 뚫음)
+const FILL_INSIDE = true; // true: 실루엣 안쪽 빈 곳(아래로 열린 곳 포함)은 색 상관없이 전부 채움 — 가장 간단·확실
+//                          false: 아래 색 비교로 배경 같은 곳만 뚫음
+const OBJECT_COLOR_DIST = 42; // 배경 색과 이만큼 이내면 "배경 같은 색" (RGB 거리)
+const OBJECT_BG_FRAC = 0.5; // 빈 곳 중 배경 같은 색이 이 비율보다 적으면 사물로 봄
+const OBJECT_RING = 14; // 사람 바깥 이 거리(px) 안을 배경 색 표본으로 씀
+
+function splitHoles(m, w, h, minSize, px, cell) {
+  const enclosed = fillHoles(m, w, h); // 사방이 막힌 빈 곳까지 채운 모양
+  const withBottom = fillHoles(m, w, h, false); // 아래로 열린 빈 곳까지
+  const cand = withBottom.map((v, i) => (v && !m[i] ? 1 : 0));
   const filled = m.slice();
   const bigHoles = [];
-  for (const hc of components(holeMask, w, h)) {
-    if (hc.size >= minSize) bigHoles.push(dilate(hc.mask, w, h, 0));
-    else for (let i = 0; i < filled.length; i++) if (hc.mask[i]) filled[i] = 1;
+
+  // 배경 색 표본: 사람 바로 바깥 띠
+  let ring = null;
+  const ringColors = () => {
+    if (ring) return ring;
+    ring = [];
+    const near = dilateFast(m, w, h, max(1, round(OBJECT_RING / (cell || 1))));
+    const idx = [];
+    for (let i = 0; i < m.length; i++)
+      if (near[i] && !withBottom[i]) idx.push(i);
+    const step = max(1, floor(idx.length / 300));
+    for (let k = 0; k < idx.length; k += step)
+      ring.push(px(idx[k] % w, floor(idx[k] / w)));
+    return ring;
+  };
+  const looksLikeObject = (mask) => {
+    const bg = ringColors();
+    if (!bg.length) return false;
+    const idx = [];
+    for (let i = 0; i < mask.length; i++) if (mask[i]) idx.push(i);
+    const step = max(1, floor(idx.length / 300));
+    let n = 0,
+      bgLike = 0;
+    const T2 = OBJECT_COLOR_DIST * OBJECT_COLOR_DIST;
+    for (let k = 0; k < idx.length; k += step) {
+      const c = px(idx[k] % w, floor(idx[k] / w));
+      n++;
+      for (const b of bg) {
+        const dr = c[0] - b[0],
+          dg = c[1] - b[1],
+          db = c[2] - b[2];
+        if (dr * dr + dg * dg + db * db < T2) {
+          bgLike++;
+          break;
+        }
+      }
+    }
+    return n > 0 && bgLike / n < OBJECT_BG_FRAC;
+  };
+
+  const fillIn = (mask) => {
+    for (let i = 0; i < filled.length; i++) if (mask[i]) filled[i] = 1;
+  };
+  for (const hc of components(cand, w, h)) {
+    let touchesBottom = false;
+    for (let x = 0; x < w; x++)
+      if (hc.mask[(h - 1) * w + x]) {
+        touchesBottom = true;
+        break;
+      }
+    if (!touchesBottom && hc.size < minSize) {
+      fillIn(hc.mask); // 작은 구멍은 메움 (예전과 같음)
+      continue;
+    }
+    if (FILL_INSIDE) {
+      fillIn(hc.mask); // 실루엣 안쪽이면 무조건 스티커에 남김
+      continue;
+    }
+    if (px && hc.size >= 3 && looksLikeObject(hc.mask)) {
+      fillIn(hc.mask); // 사물 → 스티커에 남김
+      continue;
+    }
+    if (!touchesBottom) bigHoles.push(hc.mask); // 배경 구멍 → 뚫음
+    // 아래로 열린 배경은 원래처럼 바깥으로 둠
   }
   // 큰 빈 곳도 바깥 외곽선 계산에는 채워진 걸로 봐야 하니 채운 모양을 씀
-  for (const hm of bigHoles)
-    for (let i = 0; i < filled.length; i++) if (hm[i]) filled[i] = 1;
+  for (const hm of bigHoles) fillIn(hm);
   return { filled, bigHoles };
+}
+
+// 작은 분할용 프레임의 색을 격자 칸 단위로 읽는 함수
+function framePixels(small, G) {
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  const d = ctx.getImageData(0, 0, small.width, small.height).data;
+  const sx = small.width / CAM_W,
+    sy = small.height / CAM_H;
+  return (gx, gy) => {
+    const x = min(small.width - 1, floor((gx + 0.5) * G.cell * sx));
+    const y = min(small.height - 1, floor((gy + 0.5) * G.cell * sy));
+    const i = (y * small.width + x) * 4;
+    return [d[i], d[i + 1], d[i + 2]];
+  };
 }
 
 // 덩어리의 바깥 테두리를 한 바퀴 따라가며 점을 모음 (Moore 이웃 추적)
@@ -4206,18 +4302,30 @@ function drawDetail(c) {
   }
 
   // 보내준 배치 비율 (검은 영역: 가로 18.3%~56.8%, 세로 7%~90.3%)
+  // 위쪽은 로고·버튼 줄 아래부터 (큰 스티커가 로고와 겹치지 않게)
+  const top = max(height * 0.07, BTN.margin + BTN.h + DETAIL_TOP_GAP);
   const area = {
     x: width * 0.183,
-    y: height * 0.07,
+    y: top,
     w: width * (0.568 - 0.183),
-    h: height * (0.903 - 0.07),
+    h: height * 0.903 - top,
   };
   const drawn = drawStickerFit(c, area.x, area.y, area.w, area.h);
   dragTargets = [{ c, rect: drawn }]; // 크게 보기 중엔 이 스티커만 끌 수 있음
 
   const gap = width * 0.017;
   const infoX = drawn.x + drawn.w + gap;
-  const infoY = drawn.y;
+  // 날짜 + 텍스트 묶음 높이
+  const dateH0 = PAPER_DATE_H;
+  let blockH = dateH0;
+  if (c.text) {
+    const m0 = measureCaption(c.text, 1);
+    const a0 = captionTilt(c);
+    blockH += height * 0.022 + m0.w * abs(sin(a0)) + m0.h * abs(cos(a0));
+  }
+  // 세로로 길쭉한 스티커는 묶음을 스티커 세로 가운데쯤에 (위쪽 끝에 붙어 보이지 않게)
+  const infoY =
+    drawn.h > drawn.w ? drawn.y + max(0, (drawn.h - blockH) / 2) : drawn.y;
 
   // 날짜 (빨간 영역: 가로 15%, 세로 8.6%)
   const dateH = PAPER_DATE_H; // 보드 날짜와 같은 크기
