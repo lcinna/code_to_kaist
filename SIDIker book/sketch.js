@@ -37,6 +37,7 @@
 let CAM_W = 1280;
 let CAM_H = 720;
 
+const TARGET_FPS = 30; // 초당 그리는 횟수 (무거우면 24, 부드럽게는 60)
 const AUTO_SAVE = false; // 캡처할 때마다 PNG 자동 다운로드
 let debug = true;
 
@@ -153,7 +154,7 @@ let bookScroll = 0; // 지금 화면에 보이는 스크롤 위치
 let bookScrollTarget = 0; // 휠로 가려는 위치 (bookScroll이 부드럽게 따라감)
 const BOOK_SCROLL_EASE = 0.35; // 따라가는 빠르기 (1이면 바로)
 let detail = null; // 크게 보고 있는 스티커
-const DETAIL_TOP_GAP = 48; // 크게 보기: 로고·버튼 줄 아래로 띄우는 거리 (px)
+const DETAIL_TOP_GAP = 28; // 크게 보기: 로고·버튼 줄 아래로 띄우는 거리 (px)
 const DETAIL_VEIL = 200; // 크게 보기 뒤 배경을 하얗게 가리는 정도 (0 = 안 가림)
 
 function preload() {
@@ -163,6 +164,7 @@ function preload() {
 function setup() {
   createCanvas(windowWidth, windowHeight);
   pixelDensity(2);
+  frameRate(TARGET_FPS); // 초당 30번만 그림 (60번 → 절반으로, 화면 변화는 거의 같음)
 
   video = createCapture({
     video: { width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -171,7 +173,7 @@ function setup() {
   video.hide();
 
   modelReady = true;
-  handPose.detectStart(video, (results) => (hands = results));
+  startHandLoop(); // 손 인식: 홈·보드에서만, 초당 HAND_HZ번
 
   initStorage(); // Supabase 연결 (설정 안 돼 있으면 이 브라우저에만 저장)
 
@@ -525,6 +527,85 @@ function boardView() {
   };
 }
 
+// 보드에 붙어 있는 스티커: 크기·각도별로 한 번 그려 둔 그림을 붙임 (withBoardSticker 안에서 호출)
+//   그려 둔 그림이 없거나 못 만들면 false → 원래 방식으로 그림
+function drawBoardSprite(c, B) {
+  const f = B.s * c.sc;
+  const sp = boardSprite(c, f, c.rot || 0);
+  if (!sp) return false;
+  const ctx = drawingContext;
+  // 지금 좌표계: 화면 위치로 옮기고 B.s배 한 상태 (c.cx, c.cy가 스티커 중심)
+  ctx.save();
+  ctx.translate(c.cx, c.cy);
+  ctx.scale(1 / B.s, 1 / B.s); // 그림은 화면 px 기준으로 만들어 둠
+  ctx.drawImage(sp.cv, -sp.R, -sp.R, sp.R * 2, sp.R * 2);
+  ctx.restore();
+  // 화면을 흐르는 빛 (지나가는 동안만)
+  const p = shineProgress();
+  if (p !== null) {
+    push();
+    translate(c.cx, c.cy);
+    rotate(c.rot || 0);
+    scale(c.sc);
+    translate(-(c.x + c.w / 2), -(c.y + c.h / 2));
+    drawShine(ctx, c, p);
+    pop();
+  }
+  return true;
+}
+
+const boardSpriteCache = new Map();
+function boardSprite(c, f, rot) {
+  const src = c.img && (c.img.canvas || c.img.elt);
+  if (!src) return null;
+  const dpr = pixelDensity();
+  const key = c.id + "|" + f.toFixed(4) + "|" + rot.toFixed(4) + "|" + dpr;
+  let sp = boardSpriteCache.get(key);
+  if (sp) return sp;
+  // 돌려도 다 들어가는 정사각형 (반지름 R, 화면 px)
+  const R = ceil(
+    (Math.hypot(c.w, c.h) / 2) * f + BORDER_WEIGHT * 2 + SHADOW_BLUR * 2 + 8,
+  );
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = ceil(R * 2 * dpr);
+  const ctx = cv.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(dpr, dpr);
+  ctx.translate(R, R);
+  ctx.rotate(rot);
+  ctx.scale(f, f);
+  ctx.translate(-(c.x + c.w / 2), -(c.y + c.h / 2));
+  const path = () => {
+    ctx.beginPath();
+    for (const poly of outlinesOf(c)) {
+      poly.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+    }
+  };
+  const bw = (BORDER_WEIGHT * 2) / f;
+  stickerShadow(
+    ctx,
+    path,
+    c.col,
+    SHADOW_BLUR * dpr,
+    SHADOW_OFFSET.x * dpr,
+    SHADOW_OFFSET.y * dpr,
+    STICKER_SHADOW,
+    bw,
+  );
+  path();
+  ctx.strokeStyle = c.col;
+  ctx.lineWidth = bw;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, c.x, c.y, c.w, c.h);
+  sp = { cv, R };
+  if (boardSpriteCache.size > 80) freeCanvases(boardSpriteCache);
+  boardSpriteCache.set(key, sp);
+  return sp;
+}
+
 // 스티커 하나를 그 자리(화면 위치)에, 크기는 고정 배율로 그리기
 function withBoardSticker(B, c, fn) {
   push();
@@ -550,7 +631,8 @@ function drawBoard(v) {
   const one = (c, active) =>
     withBoardSticker(B, c, () => {
       withStickerRot(c, () => drawCaptionShadow(c, B.s, active && grabbing)); // 텍스트도 스티커의 일부 → 그림자를 같이 깔고
-      drawCapture(c, B.s, active);
+      // 붙어 있는 스티커는 미리 그려 둔 그림(스프라이트)으로 — 매 프레임 그림자 계산을 안 해서 가벼움
+      if (active || !drawBoardSprite(c, B)) drawCapture(c, B.s, active);
       withStickerRot(c, () => drawCaption(c, B.s));
     });
   for (const c of boardStickers()) if (c !== activeCap) one(c, false);
@@ -902,6 +984,7 @@ function drawCaptionBox(m, col, bx, by, s) {
       ctx.rect(bx, by, m.w, m.h);
     },
     shineProgress(),
+    { x: bx, y: by, w: m.w, h: m.h },
   );
 }
 
@@ -1097,6 +1180,7 @@ function shineProgress() {
 
 // 화면 기준 비스듬한 빛줄기를 이 스티커 모양 안에만 비춤
 function drawShine(ctx, c, p) {
+  const pad = BORDER_WEIGHT * 4;
   shineInPath(
     ctx,
     () => {
@@ -1109,12 +1193,15 @@ function drawShine(ctx, c, p) {
       }
     },
     p,
+    { x: c.x - pad, y: c.y - pad, w: c.w + pad * 2, h: c.h + pad * 2 },
   );
 }
 
 // 아무 모양(pathFn이 만드는 경로) 안에만 화면 전체를 흐르는 빛을 비춤
 //   스티커, 로고, 버튼, 사람 고르기 칸 모두 같은 빛줄기를 받음
-function shineInPath(ctx, pathFn, p) {
+// box: 모양이 들어 있는 사각형 (지금 좌표계 기준) — 주면 빛이 안 닿을 땐 아예 건너뛰고,
+//      닿을 땐 그 사각형만 칠해서 훨씬 가벼움
+function shineInPath(ctx, pathFn, p, box) {
   if (p === null || p === undefined) return;
   // 빛 방향 (왼쪽 위 → 오른쪽 아래로 흐름)
   const dx = 1,
@@ -1127,12 +1214,48 @@ function shineInPath(ctx, pathFn, p) {
   // 처음과 끝은 약하게
   const a = SHINE_STRENGTH * Math.sin(Math.PI * p);
 
+  const dpr = pixelDensity();
+  let fx = 0,
+    fy = 0,
+    fw = width,
+    fh = height;
+  if (box) {
+    // 사각형 네 모서리를 화면 좌표로
+    const t = ctx.getTransform();
+    let x0 = 1e9,
+      y0 = 1e9,
+      x1 = -1e9,
+      y1 = -1e9,
+      p0 = 1e9,
+      p1 = -1e9;
+    for (const [bx, by] of [
+      [box.x, box.y],
+      [box.x + box.w, box.y],
+      [box.x, box.y + box.h],
+      [box.x + box.w, box.y + box.h],
+    ]) {
+      const X = (t.a * bx + t.c * by + t.e) / dpr,
+        Y = (t.b * bx + t.d * by + t.f) / dpr;
+      x0 = Math.min(x0, X);
+      x1 = Math.max(x1, X);
+      y0 = Math.min(y0, Y);
+      y1 = Math.max(y1, Y);
+      const pr = X * ux + Y * uy; // 빛 방향으로 잰 위치
+      p0 = Math.min(p0, pr);
+      p1 = Math.max(p1, pr);
+    }
+    if (p1 < center - SHINE_WIDTH / 2 || p0 > center + SHINE_WIDTH / 2) return; // 빛줄기가 안 닿음
+    fx = x0;
+    fy = y0;
+    fw = x1 - x0;
+    fh = y1 - y0;
+  }
+
   ctx.save();
   // 모양대로 자르기 (지금 좌표계 기준)
   pathFn();
   ctx.clip("evenodd");
   // 빛은 화면 좌표로 그림 → 모든 스티커에 같은 빛줄기가 이어져 보임
-  const dpr = pixelDensity();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const g = ctx.createLinearGradient(
     ux * (center - SHINE_WIDTH / 2),
@@ -1147,7 +1270,7 @@ function shineInPath(ctx, pathFn, p) {
   g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.globalCompositeOperation = "lighter";
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(fx, fy, fw, fh);
   ctx.restore();
 }
 
@@ -1605,7 +1728,12 @@ function drawButtons() {
     textAlign(LEFT, BASELINE);
     text(b.label, b.x + b.sh.textX, b.y + b.sh.baseY);
     textStyle(NORMAL);
-    shineInPath(ctx, btnPath, shineProgress()); // 화면을 흐르는 빛
+    shineInPath(ctx, btnPath, shineProgress(), {
+      x: b.x - 4,
+      y: b.y - 4,
+      w: b.w + 8,
+      h: b.h + 8,
+    }); // 화면을 흐르는 빛
   }
 }
 
@@ -1634,6 +1762,29 @@ function setMode(target) {
 // 손 인식은 홈(손가락 보강)과 보드(손 조작)에서만 돌림
 //   콜렉트북·설정·찾아보기에선 멈춰서 화면(스크롤 등)이 더 부드럽게
 let handDetecting = true;
+// 손 인식 — 필요한 화면(홈·보드)에서만, 정해진 간격으로 한 번씩 돌림
+//   (계속 돌리는 detectStart 대신 detect를 직접 불러서, 콜렉트북·설정·찾아보기에선 쉬게)
+const HAND_HZ = 15; // 초당 손 인식 횟수 (클수록 부드럽지만 무거움)
+function startHandLoop() {
+  if (!handPose || typeof handPose.detect !== "function") {
+    handPose.detectStart(video, (results) => (hands = results)); // 예전 방식
+    return;
+  }
+  const loop = async () => {
+    const need = mode === "home" || mode === "board";
+    if (need && video && video.elt.readyState >= 2) {
+      try {
+        const res = await handPose.detect(video);
+        hands = res || [];
+      } catch (e) {
+        console.warn("손 인식 실패", e);
+      }
+    } else if (!need) hands = [];
+    setTimeout(loop, need ? 1000 / HAND_HZ : 300);
+  };
+  loop();
+}
+
 function updateHandDetection() {
   return; // 멈췄다 다시 켜면 손 인식이 안 돌아오는 경우가 있어서, 항상 켜 둠
   const need = mode === "home" || mode === "board";
@@ -2470,7 +2621,7 @@ function cutoutOutline(frame) {
 // 미리보기 — 잘릴 영역을 다음 스티커 테두리 색 점선으로 계속 보여줌
 // ─────────────────────────────────────────────
 let preview = true; // P 키로 켜고 끄기
-const PREVIEW_MS = 150; // 영역 갱신 간격 (클수록 가벼움)
+const PREVIEW_MS = 250; // 영역 갱신 간격 (클수록 가벼움)
 const PREVIEW_CELL = 6; // 미리보기 외곽선 정밀도 (실제 캡처는 GRID=4, 클수록 가벼움)
 const PREVIEW_WEIGHT = 3; // 점선 두께 (화면 px)
 const COUNTDOWN_MS = 3000; // Enter 후 촬영까지
@@ -3211,7 +3362,12 @@ function drawPicker() {
     fill(hover ? textColorFor(r.u.col) : 0);
     textSize(30);
     text(r.u.name, r.x + r.w / 2, r.y + r.h / 2);
-    shineInPath(ctx, pPath, shineProgress());
+    shineInPath(ctx, pPath, shineProgress(), {
+      x: r.x - 8,
+      y: r.y - 8,
+      w: r.w + 16,
+      h: r.h + 16,
+    });
   }
   textStyle(NORMAL);
 
@@ -3353,7 +3509,7 @@ function drawPinEntry() {
   textAlign(CENTER, CENTER);
   text(marks, x + r.w / 2, r.y + r.h / 2);
   textStyle(NORMAL);
-  shineInPath(ctx, path, shineProgress());
+  shineInPath(ctx, path, shineProgress(), { x, y: r.y, w: r.w, h: r.h });
 }
 
 function pickUser(u) {
@@ -3476,7 +3632,12 @@ function drawOwnerSwitch() {
     textAlign(LEFT, BASELINE);
     text(r.label, r.x + r.sh.textX, r.y + r.sh.baseY);
     textStyle(NORMAL);
-    shineInPath(ctx, path, shineProgress());
+    shineInPath(ctx, path, shineProgress(), {
+      x: r.x - 4,
+      y: r.y - 4,
+      w: r.w + 8,
+      h: r.h + 8,
+    });
   }
 }
 
@@ -4028,6 +4189,7 @@ function drawLogo() {
       }
     },
     shineProgress(),
+    { x: lx, y: ly, w, h },
   );
 }
 
@@ -5372,7 +5534,12 @@ function drawRoughButton(r, filled) {
   textAlign(LEFT, BASELINE);
   text(r.label, r.x + r.sh.textX, r.y + r.sh.baseY);
   textStyle(NORMAL);
-  shineInPath(ctx, path, shineProgress());
+  shineInPath(ctx, path, shineProgress(), {
+    x: r.x - 4,
+    y: r.y - 4,
+    w: r.w + 8,
+    h: r.h + 8,
+  });
 }
 
 // 설정 오른쪽 종이에 펼치는 글 (h: 소제목, p: 문단, li: 점 목록, n: 번호 목록)
