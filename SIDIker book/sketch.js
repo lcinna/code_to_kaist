@@ -173,7 +173,7 @@ function setup() {
   video.hide();
 
   modelReady = true;
-  startHandLoop(); // 손 인식: 홈·보드에서만, 초당 HAND_HZ번
+  handPose.detectStart(video, (results) => (hands = results)); // 손 인식 (원래 방식 그대로)
 
   initStorage(); // Supabase 연결 (설정 안 돼 있으면 이 브라우저에만 저장)
 
@@ -1762,29 +1762,6 @@ function setMode(target) {
 // 손 인식은 홈(손가락 보강)과 보드(손 조작)에서만 돌림
 //   콜렉트북·설정·찾아보기에선 멈춰서 화면(스크롤 등)이 더 부드럽게
 let handDetecting = true;
-// 손 인식 — 필요한 화면(홈·보드)에서만, 정해진 간격으로 한 번씩 돌림
-//   (계속 돌리는 detectStart 대신 detect를 직접 불러서, 콜렉트북·설정·찾아보기에선 쉬게)
-const HAND_HZ = 15; // 초당 손 인식 횟수 (클수록 부드럽지만 무거움)
-function startHandLoop() {
-  if (!handPose || typeof handPose.detect !== "function") {
-    handPose.detectStart(video, (results) => (hands = results)); // 예전 방식
-    return;
-  }
-  const loop = async () => {
-    const need = mode === "home" || mode === "board";
-    if (need && video && video.elt.readyState >= 2) {
-      try {
-        const res = await handPose.detect(video);
-        hands = res || [];
-      } catch (e) {
-        console.warn("손 인식 실패", e);
-      }
-    } else if (!need) hands = [];
-    setTimeout(loop, need ? 1000 / HAND_HZ : 300);
-  };
-  loop();
-}
-
 function updateHandDetection() {
   return; // 멈췄다 다시 켜면 손 인식이 안 돌아오는 경우가 있어서, 항상 켜 둠
   const need = mode === "home" || mode === "board";
