@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Interactive Design (2) Archive</title>
     <link
@@ -241,6 +242,17 @@
         /* 흰 테두리·회색 자리·삐뚤한 검은 선·그림자는 script의 drawWobbles가 그림 */
       }
       /* 삐뚤삐뚤한 선을 그리는 캔버스 (요소보다 조금 크게 깔림) */
+      /* 사진 자리에 들어간 사진 (흰 테두리 안쪽) */
+      .ph > img,
+      .ph > video {
+        position: absolute;
+        inset: 10px;
+        width: calc(100% - 20px);
+        height: calc(100% - 20px);
+        object-fit: cover;
+        z-index: 1;
+        display: block;
+      }
       canvas.wob {
         position: absolute;
         pointer-events: none;
@@ -373,6 +385,11 @@
         transform: translateY(-100%);
         text-align: center; /* 영상 가운데에 맞춤 */
       }
+      .vmute {
+        font-weight: 700;
+        font-size: 18px;
+        color: #000;
+      }
       .vlink {
         font-weight: 700;
         font-size: 18px;
@@ -382,7 +399,7 @@
         text-decoration-thickness: 2px;
       }
       .ph.video {
-        aspect-ratio: 16 / 9;
+        aspect-ratio: 1920 / 1240; /* 영상 비율 그대로 */
         transform: none;
       }
       @media (max-width: 860px) {
@@ -598,7 +615,7 @@
                 <p>스티커에 주어진 공간은 스마트폰 키보드 면적뿐입니다. 스티커에 주어진 정보는 png 이미지뿐, 별다른 세부 사항은 있지 않습니다. 우리의 일상을 기록해주는 스티커가 인스타그램 채팅의 부속 기능으로만 존재하는 것에 내심 서운한 마음이었습니다.</p>
                 <p class="lead">그래서 언제 어떤 맥락에서 만들었는지 알 수 있는, 서로의 스티커를 자랑할 수 있는, 찾아볼 수 있는, 다섯 명의 순간을 기록할 수 있는 스티커북 웹앱을 제작했습니다. 스티커를 수집하듯이 이 웹앱으로 우리의 일상이 기억되길 바랍니다.</p>
               </div>
-              <figure class="ph tilt-r" data-img="concept"></figure>
+              <figure class="ph tilt-r" data-img="concept"><img src="about/concept.jpg" alt="" loading="lazy" /></figure>
             </div>
           </section>
 
@@ -619,7 +636,7 @@
                   <li><i data-fill="#78FF4E"></i><b>재인</b><span>#78FF4E</span></li>
                 </ul>
               </div>
-              <figure class="ph tilt-l" data-img="design"></figure>
+              <figure class="ph tilt-l" data-img="design"><img src="about/design.jpg" alt="" loading="lazy" /></figure>
             </div>
           </section>
 
@@ -631,17 +648,17 @@
             </h2>
             <ol class="steps">
               <li class="step">
-                <figure class="ph" data-img="step1"></figure>
+                <figure class="ph" data-img="step1"><img src="about/step1.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">1</span>들어가기</h3>
                 <p>처음 화면에서 다섯 명 중 자기 이름을 누르고, 비밀번호로 자신의 생일 네 자리를 입력합니다. 사람마다 고유한 색이 정해져 있어, 이후 만드는 스티커의 테두리와 화면 곳곳이 그 색으로 물듭니다. 한 번 들어가면 같은 기기에서는 로그인이 유지됩니다.</p>
               </li>
               <li class="step">
-                <figure class="ph" data-img="step2"></figure>
+                <figure class="ph" data-img="step2"><img src="about/step2.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">2</span>스티커 만들기</h3>
                 <p>홈 화면에서는 웹캠에 비친 내 모습 위로, 오려질 영역이 내 색의 점선으로 미리 보입니다. Enter를 누르면 3초 뒤 사진이 찍히고, 사람의 실루엣을 따라 스티커가 오려집니다. 친구와 함께 찍으면 한 장의 스티커에 같이 담깁니다.</p>
               </li>
               <li class="step">
-                <figure class="ph" data-img="step3"></figure>
+                <figure class="ph" data-img="step3"><img src="about/step3.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">3</span>보드에 붙이기</h3>
                 <p>만든 스티커는 그날의 보드로 옮겨집니다. 보드에는 오늘 다섯 명이 만든 스티커가 모두 모입니다. 스티커를 붙이는 데에는 마우스 대신 손을 씁니다.</p>
                 <ul class="hands">
@@ -652,17 +669,17 @@
                 <p>붙인 스티커를 클릭하면 짧은 글을 남기거나 지울 수 있습니다.</p>
               </li>
               <li class="step">
-                <figure class="ph" data-img="step4"></figure>
+                <figure class="ph" data-img="step4"><img src="about/step4.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">4</span>콜렉트북 보기</h3>
                 <p>만든 스티커는 날짜와 함께 자동으로 콜렉트북에 수집됩니다. 나의 콜렉트북뿐 아니라 친구의 콜렉트북, 다섯 명 모두의 콜렉트북도 넘겨볼 수 있습니다. 스티커를 누르면 언제 만들었는지, 어떤 말을 남겼는지 크게 볼 수 있습니다.</p>
               </li>
               <li class="step">
-                <figure class="ph" data-img="step5"></figure>
+                <figure class="ph" data-img="step5"><img src="about/step5.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">5</span>찾아보기</h3>
                 <p>지금 짓고 있는 표정과 몸짓으로 닮은 스티커를 찾을 수 있습니다. 웹캠 앞에서 표정과 몸짓을 바꾸면 비슷한 스티커가 실시간으로 바뀌어 나타나고, Enter를 누르면 3초 뒤 찍힌 모습으로 가장 닮은 스티커가 골라집니다.</p>
               </li>
               <li class="step">
-                <figure class="ph" data-img="step6"></figure>
+                <figure class="ph" data-img="step6"><img src="about/step6.jpg" alt="" loading="lazy" /></figure>
                 <h3><span class="cut step-no" data-fill="#000">6</span>내보내기</h3>
                 <p>콜렉트북과 찾아보기의 스티커는 끌어서 카카오톡이나 바탕화면으로 옮길 수 있습니다. 인스타그램 DM으로 보내려면 설정의 '확장 프로그램 다운'에서 크롬 확장 프로그램을 설치하면 됩니다. 그러면 스티커를 DM 창에 바로 끌어다 놓을 수 있습니다.</p>
               </li>
@@ -721,9 +738,9 @@
       <div class="pbody" data-k="video">
         <article class="doc doc-video">
           <!-- 링크: href에 주소를 넣고 글자를 바꾸면 됨 -->
-          <p class="vlink-row"><a class="vlink" href="#" target="_blank" rel="noopener">링크 자리</a></p>
+          <p class="vlink-row"><a class="vlink" href="https://youtu.be/dQCXf-u-Q48" target="_blank" rel="noopener">https://youtu.be/dQCXf-u-Q48</a><span class="vmute"> (무음)</span></p>
           <!-- 영상 자리: 나중에 <video> 또는 유튜브 iframe으로 바꿔 넣으면 됨 -->
-          <figure class="ph video" data-video="main"></figure>
+          <figure class="ph video" data-video="main"><video id="usageVideo" src="about/usage.mp4" poster="about/usage-poster.jpg" controls playsinline preload="metadata"></video></figure>
         </article>
       </div>
     </div>
@@ -770,7 +787,7 @@
         {
           id: "SIDIker book",
           label: "SIDIker book!",
-          title: "SIDIker book!",
+          title: "SIDIker book!(시디커북!)",
           theme: "sidiker",
           titleDX: -17,
         },
@@ -1507,6 +1524,9 @@
         panel.querySelectorAll(".pbody").forEach((b) =>
           b.classList.toggle("on", b.dataset.k === k),
         );
+        // 사용 영상 창을 벗어나면 영상 멈춤
+        const uv = document.getElementById("usageVideo");
+        if (uv && k !== "video") uv.pause();
         if (k === "use") {
           panel.classList.remove("show");
           if (iframe)
