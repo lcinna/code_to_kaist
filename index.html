@@ -2,78 +2,1846 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <!-- 모바일 필수: 이 태그가 없으면 폰에서 PC용 화면처럼 축소되어 터치가 스크롤/확대로 해석됨 -->
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no"
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Interactive Design (2) Archive</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
     />
-    <title>과제 모음</title>
     <style>
-      /* 허브 페이지는 절대 스크롤/선택되지 않게 고정 (아이폰에서 터치가 페이지 스크롤로 새는 것 방지) */
+      @font-face {
+        font-family: "PyeonsanBetaA";
+        src: url("NOsTElgia/PyeonsanBetaA.otf") format("opentype");
+        font-display: block;
+      }
+
+      /* ───────────────────────────────────────────
+         크기 — 보내준 시안(8000×5000)의 픽셀 값을 그대로 씀
+         --u = 지금 창에서 시안 1픽셀의 크기 (창을 줄이면 같이 줄어듦)
+         ─────────────────────────────────────────── */
+      :root {
+        --u: 0.18px;
+        --T: 0.7s; /* 페이지 넘어갈 때 바뀌는 시간 */
+        --font: "Pretendard", "Pretendard Variable", sans-serif;
+        --fs: calc(67 * var(--u)); /* 글자 크기 */
+        --bw: 1px; /* NOsTElgia 선 두께 (모든 선 같은 두께) */
+        --ease: cubic-bezier(0.6, 0, 0.3, 1);
+      }
+
       html,
       body {
-        height: 100%;
         margin: 0;
-        background-color: #c7c7c7;
+        height: 100%;
         overflow: hidden;
         overscroll-behavior: none;
-        -webkit-user-select: none;
-        user-select: none;
-        -webkit-touch-callout: none;
-        font-family: sans-serif;
       }
+      body {
+        background: var(--bg);
+        transition: background-color var(--T) ease;
+        font-family: var(--font);
+        font-weight: 500;
+        font-size: var(--fs);
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      /* 블록 공통 */
+      .blk {
+        position: absolute;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        background: var(--b-bg);
+        color: var(--b-fg);
+        transition:
+          background-color var(--T) ease,
+          color var(--T) ease,
+          border-color var(--T) ease;
+      }
+      .txt {
+        position: relative;
+        z-index: 1;
+        white-space: nowrap;
+        line-height: 1.2;
+        transition: opacity 0.25s ease;
+      }
+      /* SIDIker: 글자 윤곽을 투박하게 따라 오린 바탕 (글자 바로 뒤) */
+      .txt canvas.blob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        z-index: -1;
+        opacity: var(--blobA);
+        transition: opacity var(--T) ease;
+        pointer-events: none;
+      }
+      /* SIDIker: Homework1 칸의 경계선 자리에 삐뚤삐뚤한 검은 선 */
+      #sidLines {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 1;
+        opacity: var(--blobA);
+        transition: opacity var(--T) ease;
+        pointer-events: none;
+      }
+      #hdr,
+      #title,
+      #menu,
+      #cred {
+        z-index: 2; /* SIDIker 구획선(검은 칸 포함) 위에 글자 */
+      }
+      /* SIDIker book! 하위 메뉴 — 글자 윤곽을 투박하게 따라 오린 버튼 */
+      #sub {
+        position: absolute;
+        left: 0;
+        width: var(--colW);
+        z-index: 2;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.35s ease;
+      }
+      body.sid-open #sub {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #sub .sb {
+        height: var(--itemH);
+        padding-left: calc(105 * var(--u));
+        display: flex;
+        align-items: center;
+        color: #000;
+        cursor: pointer;
+      }
+      #sub .sb.on {
+        color: #fff;
+        cursor: default;
+      }
+      #sub .txt canvas.blob {
+        opacity: 1;
+      }
+
+      /* 웹앱 설명 / 사용 영상 흰 창 */
+      #panel {
+        position: absolute;
+        z-index: 1;
+        background: #fff;
+        overflow: auto;
+        opacity: 0;
+        pointer-events: none;
+        outline: none;
+        transition:
+          opacity 0.3s ease,
+          left var(--T) var(--ease),
+          top var(--T) var(--ease),
+          width var(--T) var(--ease),
+          height var(--T) var(--ease);
+      }
+      #panel.show {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #panel .pbody {
+        display: none;
+        box-sizing: border-box;
+      }
+      #panel .pbody.on {
+        display: block;
+      }
+
+      /* ───────── 웹앱 설명 페이지 (SIDIker book! 앱과 같은 느낌) ───────── */
+      .doc {
+        --ink: #000;
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 72px 64px 120px;
+        font-family: "Pretendard", "Pretendard Variable", sans-serif;
+        font-weight: 500;
+        font-size: 16px;
+        line-height: 1.8;
+        color: var(--ink);
+        word-break: keep-all;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      /* 글자 모양을 따라 투박하게 오린 바탕 (script의 drawCuts가 그림) */
+      .doc {
+        position: relative;
+        z-index: 0;
+      }
+      .cut {
+        position: relative;
+        display: inline-block;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .cut > canvas {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 0;
+        pointer-events: none;
+      }
+      .cut > .ct {
+        position: relative;
+        z-index: 1; /* 글자는 늘 모든 바탕 위에 (바탕끼리 겹쳐도 가려지지 않게) */
+      }
+      .doc-hero {
+        text-align: center;
+        padding: 24px 0 56px;
+      }
+      .hero-title {
+        margin: 0;
+        line-height: 0;
+      }
+      #heroLogo {
+        max-width: 100%;
+        height: auto;
+      }
+      .doc-sec {
+        padding: 56px 0 64px;
+      }
+      .sec-head {
+        display: flex;
+        align-items: baseline; /* 숫자·소제목·작은 설명의 글자 아랫선을 맞춤 */
+        flex-wrap: wrap;
+        gap: 0 36px; /* 숫자와 소제목 사이 */
+        margin: 0 0 40px;
+        font-size: 22px; /* 숫자와 소제목 같은 크기 */
+      }
+      .sec-head .sec-sub {
+        margin-left: -14px;
+      }
+      .sec-sub {
+        font-size: 15px;
+        font-weight: 500;
+        color: #777;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        gap: 56px;
+        align-items: start;
+      }
+      .prose p {
+        margin: 0 0 1.1em;
+      }
+      .prose .lead {
+        font-weight: 700;
+      }
+      /* 사진 자리: 회색 네모 + 두꺼운 흰 테두리 + 스티커 같은 그림자 */
+      .ph {
+        position: relative;
+        margin: 0;
+        aspect-ratio: 4 / 3;
+        /* 흰 테두리·회색 자리·삐뚤한 검은 선·그림자는 script의 drawWobbles가 그림 */
+      }
+      /* 삐뚤삐뚤한 선을 그리는 캔버스 (요소보다 조금 크게 깔림) */
+      canvas.wob {
+        position: absolute;
+        pointer-events: none;
+        z-index: 0;
+      }
+      .ph.tilt-r {
+        transform: rotate(1.6deg);
+      }
+      .ph.tilt-l {
+        transform: rotate(-1.6deg);
+      }
+      .swatches {
+        list-style: none;
+        padding: 0;
+        margin: 28px 0 0;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .swatches li {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .swatches i {
+        position: relative;
+        display: block;
+        aspect-ratio: 1;
+        margin-bottom: 8px;
+      }
+      .swatches b {
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .swatches span {
+        color: #666;
+      }
+      .steps {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 64px 48px;
+      }
+      .step .ph {
+        margin-bottom: 30px;
+      }
+      .step:nth-child(odd) .ph {
+        transform: rotate(-1deg);
+      }
+      .step:nth-child(even) .ph {
+        transform: rotate(1deg);
+      }
+      .step h3 {
+        display: flex;
+        align-items: baseline;
+        gap: 28px; /* 숫자와 소제목 사이 */
+        margin: 0 0 12px;
+        font-size: 21px;
+        font-weight: 700;
+      }
+      .step-no {
+        font-size: inherit; /* 소제목과 같은 크기 */
+        min-width: 1ch;
+        text-align: center;
+      }
+      .step p {
+        margin: 0 0 0.8em;
+      }
+      .hands {
+        margin: 0 0 0.8em;
+        padding-left: 1.2em;
+      }
+      .fb {
+        display: flex;
+        flex-direction: column;
+        gap: 48px;
+      }
+      .fb-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+        gap: 18px 20px;
+        position: relative;
+        padding-top: 36px; /* 위쪽 삐뚤한 선은 drawWobbles가 그림 */
+      }
+      .fb-title {
+        grid-column: 1 / -1;
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+      .fb-col p {
+        margin: 12px 0 0;
+      }
+      .fb-tag {
+        font-size: 13px;
+        margin-left: 6px;
+      }
+      .fb-arrow {
+        align-self: center;
+        text-align: center;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      /* 사용 영상 페이지 */
+      /* 사용 영상: 링크+영상을 흰 창 세로 가운데에 */
+      #panel .pbody[data-k="video"].on {
+        display: flex;
+        align-items: center;
+        min-height: 100%;
+      }
+      .doc-video {
+        width: 100%;
+        box-sizing: border-box;
+        padding-top: 48px;
+        padding-bottom: 48px;
+      }
+      .doc-video {
+        position: relative;
+      }
+      /* 링크는 영상 바로 위에 띄워 둠 (세로 가운데 맞춤은 영상만 기준) */
+      .vlink-row {
+        position: absolute;
+        left: 0;
+        right: 0;
+        margin: 0;
+        padding-bottom: 28px;
+        transform: translateY(-100%);
+        text-align: center; /* 영상 가운데에 맞춤 */
+      }
+      .vlink {
+        font-weight: 700;
+        font-size: 18px;
+        color: #000;
+        text-decoration: underline;
+        text-underline-offset: 0.18em;
+        text-decoration-thickness: 2px;
+      }
+      .ph.video {
+        aspect-ratio: 16 / 9;
+        transform: none;
+      }
+      @media (max-width: 860px) {
+        .doc {
+          padding: 48px 28px 96px;
+        }
+        .two,
+        .steps {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .fb-row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .fb-arrow {
+          transform: rotate(90deg);
+        }
+
+      }
+      body.swap .txt {
+        opacity: 0; /* 글꼴이 바뀌는 순간만 잠깐 흐려짐 */
+      }
+
+      /* 맨 위 가는 선 (NOsTElgia) */
+      #topRule {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: var(--bw);
+        background: var(--top-rule);
+        transition: background-color var(--T) ease;
+      }
+
+      /* 위 줄 칸 사이 세로선 (NOsTElgia) — 위치는 script의 fitUnit에서 정수 픽셀로 */
+      .vrule {
+        position: absolute;
+        top: 0;
+        width: var(--bw);
+        height: var(--menuY);
+        background: var(--vrule);
+        z-index: 3;
+        transition: background-color var(--T) ease;
+      }
+
+      /* 왼쪽 위: 아카이브 이름 */
+      #hdr {
+        left: 0;
+        top: 0;
+        width: calc(1205 * var(--u));
+        height: var(--itemH); /* 메뉴 한 칸과 같은 높이 */
+        padding-left: calc(74 * var(--u));
+        --b-bg: var(--hdr-bg);
+        --b-fg: var(--hdr-fg);
+      }
+
+      /* 위: 프로젝트 제목 */
+      #title {
+        left: var(--ttlL);
+        right: var(--ttlR);
+        top: 0;
+        height: var(--itemH); /* 메뉴 한 칸과 같은 높이 */
+        --b-bg: var(--hdr-bg);
+        --b-fg: var(--hdr-fg);
+      }
+      #title .txt {
+        position: absolute;
+        left: 50%; /* 제목 칸 한가운데 */
+        top: 50%;
+        transform: translate(-50%, -50%);
+      }
+
       /* 왼쪽 메뉴 */
       #menu {
-        position: fixed;
-        top: 0;
+        position: absolute;
         left: 0;
-        width: 100px;
-        height: 100%;
-        padding: 15px;
-        box-sizing: border-box;
-        background: #c7c7c7;
+        top: var(--menuY);
+        width: var(--colW);
       }
-      #menu a {
-        display: block;
-        margin-bottom: 10px;
-        cursor: pointer;
-        color: blue;
-      }
-      /* iframe 영역: 메뉴(100px)를 뺀 나머지 화면 전체 */
-      #stage {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        left: 100px;
-        overflow: hidden;
-      }
-      #viewer {
-        display: block;
+      #menu .blk {
+        position: relative;
         width: 100%;
-        height: 100%;
+        height: var(--itemH);
+        padding-left: calc(105 * var(--u));
+        cursor: pointer;
+        border: var(--bw) solid var(--line);
+        margin-top: calc(-1 * var(--bw)); /* 위아래 선이 겹쳐서 한 줄로 */
+        border-left: 0; /* 창 왼쪽 끝과 겹치는 선은 없앰 */
+        --b-bg: var(--it-bg);
+        --b-fg: var(--it-fg);
+      }
+      #menu .blk:first-child {
+        margin-top: 0;
+      }
+      #menu .blk:hover {
+        --b-bg: var(--hov-bg);
+      }
+      #menu .blk.on {
+        --b-bg: var(--on-bg);
+        --b-fg: var(--on-fg);
+        cursor: default;
+      }
+
+      /* 왼쪽 세로선 (NOsTElgia) */
+      #colRule {
+        position: absolute;
+        left: calc(var(--colW) - var(--bw));
+        top: var(--menuY);
+        bottom: 0;
+        width: var(--bw);
+        background: var(--line);
+        transition: background-color var(--T) ease;
+      }
+
+      /* 왼쪽 아래: 이름 */
+      #cred {
+        left: 0;
+        bottom: 0;
+        width: var(--colW);
+        height: var(--credH);
+        padding-left: calc(105 * var(--u));
+        border: var(--bw) solid var(--line);
+        border-bottom: 0;
+        border-left: 0; /* 창 왼쪽 끝과 겹치는 선은 없앰 */
+        --b-bg: var(--it-bg);
+        --b-fg: var(--it-fg);
+      }
+      /* 인스타그램 링크: 글자 색 그대로, 같은 색 밑줄 */
+      #cred a {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: currentColor;
+        text-underline-offset: 0.15em;
+        cursor: pointer;
+      }
+      #cred .txt {
+        line-height: 1.985;
+      }
+
+      /* 무대 위 회색 선 (NOsTElgia) */
+      #stageRule {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: var(--menuY); /* 메뉴 윗선과 같은 높이로 한 줄로 이어짐 */
+        height: var(--bw);
+        background: var(--stage-rule);
+        transition: background-color var(--T) ease;
+      }
+
+      /* 프로젝트 자리 */
+      #frame {
+        position: absolute;
+        overflow: hidden;
+        transition:
+          left var(--T) var(--ease),
+          top var(--T) var(--ease),
+          width var(--T) var(--ease),
+          height var(--T) var(--ease);
+      }
+      #frame iframe {
+        position: absolute;
+        left: 0;
+        top: 0;
         border: 0;
+        background: transparent;
+        transform-origin: 0 0;
+        opacity: 0;
+        transition: opacity 0.35s ease;
+      }
+      #frame iframe.show {
+        opacity: 1;
       }
     </style>
   </head>
   <body>
-    <div id="menu">
-      <a onclick="loadHomework('Homework1')">Homework1</a>
-      <a onclick="loadHomework('Homework2')">Homework2</a>
-      <a onclick="loadHomework('NOsTElgia')">NOsTElgia</a>
-      <a onclick="loadHomework('SIDIker book')">SIDIker book!</a>
+    <div id="topRule"></div>
+    <div class="vrule" id="vr1"></div>
+    <div class="vrule" id="vr2"></div>
+    <div class="vrule" id="vr3"></div>
+    <div id="hdr" class="blk"><span class="txt">Interactive Design (2) Archive</span></div>
+    <div id="title" class="blk"><span class="txt"></span></div>
+    <div id="colRule"></div>
+    <nav id="menu"></nav>
+    <div id="cred" class="blk"><span class="txt">Kim Nayoung<br /><a href="https://www.instagram.com/lcinna.o/" target="_blank" rel="noopener">@lcinna.o</a></span></div>
+    <div id="stageRule"></div>
+    <div id="frame"></div>
+    <!-- SIDIker book! 안의 하위 메뉴 (SIDIker book!을 열었을 때만 보임) -->
+    <div id="sub">
+      <div class="sb" data-k="use"><span class="txt">사용하기</span></div>
+      <div class="sb" data-k="about"><span class="txt">웹앱 설명</span></div>
+      <div class="sb" data-k="video"><span class="txt">사용 영상</span></div>
     </div>
+    <!-- 웹앱 설명 / 사용 영상: 웹앱 위에 뜨는 흰 창 (내용은 아래 각 칸에 넣으면 됨) -->
+    <div id="panel" tabindex="-1">
+      <div class="pbody" data-k="about">
+        <article class="doc">
+          <!-- 맨 위: 제목 -->
+          <header class="doc-hero">
+            <!-- 웹앱 로고와 같은 방식 (script의 drawHeroLogo가 그림) -->
+            <h1 class="hero-title"><canvas id="heroLogo" aria-label="SIDIker book!"></canvas></h1>
+          </header>
 
-    <div id="stage">
-      <!-- 처음 열었을 때 보여줄 과제 -->
-      <iframe id="viewer" src="SIDIker book/index.html?v=2"></iframe>
+          <!-- 01 제작 계기 -->
+          <section class="doc-sec">
+            <h2 class="sec-head">
+              <span class="cut sec-no" data-fill="#EE6E3B">01</span>
+              <span class="cut" data-fill="#fff">제작 계기</span>
+              <span class="sec-sub">컨셉, 대상, 맥락</span>
+            </h2>
+            <div class="two">
+              <div class="prose">
+                <p>홍익대학교 시각디자인과 25학번 동기인 다섯 명은 단체 DM방에서 서로를 스티커로 만든 이미지를 사용합니다. 2학년 2학기의 마지막을 향해 달리는 지금, 다섯 명의 친구들이 함께 학교생활을 할 수 있는 날이 얼마 남지 않았다는 생각이 들었습니다. 그리고 계속 사용하고 있는 스티커가 우리의 일상을 기록하고 있다는 생각도요.</p>
+                <p>스티커에 주어진 공간은 스마트폰 키보드 면적뿐입니다. 스티커에 주어진 정보는 png 이미지뿐, 별다른 세부 사항은 있지 않습니다. 우리의 일상을 기록해주는 스티커가 인스타그램 채팅의 부속 기능으로만 존재하는 것에 내심 서운한 마음이었습니다.</p>
+                <p class="lead">그래서 언제 어떤 맥락에서 만들었는지 알 수 있는, 서로의 스티커를 자랑할 수 있는, 찾아볼 수 있는, 다섯 명의 순간을 기록할 수 있는 스티커북 웹앱을 제작했습니다. 스티커를 수집하듯이 이 웹앱으로 우리의 일상이 기억되길 바랍니다.</p>
+              </div>
+              <figure class="ph tilt-r" data-img="concept"></figure>
+            </div>
+          </section>
+
+          <!-- 02 디자인 컨셉 -->
+          <section class="doc-sec">
+            <h2 class="sec-head">
+              <span class="cut sec-no" data-fill="#FBF259">02</span>
+              <span class="cut" data-fill="#fff">디자인 컨셉</span>
+            </h2>
+            <div class="two">
+              <div class="prose">
+                <p>일상에서 친구들끼리, 가벼운 마음으로 재미있게 사용했으면 좋겠다고 생각했습니다. 투박하게 오린 것 같은 컷아웃 방식의 텍스트 표현, 두꺼운 테두리의 사진과 스티커의 양감을 닮은 그림자를 메인 그래픽으로 사용하고, 채도 높은 다섯 가지 색을 메인 컬러로 설정했습니다.</p>
+                <ul class="swatches">
+                  <li><i data-fill="#AF61F6"></i><b>나영</b><span>#AF61F6</span></li>
+                  <li><i data-fill="#EE6E3B"></i><b>도희</b><span>#EE6E3B</span></li>
+                  <li><i data-fill="#FBF259"></i><b>민서</b><span>#FBF259</span></li>
+                  <li><i data-fill="#2511F5"></i><b>민솔</b><span>#2511F5</span></li>
+                  <li><i data-fill="#78FF4E"></i><b>재인</b><span>#78FF4E</span></li>
+                </ul>
+              </div>
+              <figure class="ph tilt-l" data-img="design"></figure>
+            </div>
+          </section>
+
+          <!-- 03 사용 방법 -->
+          <section class="doc-sec">
+            <h2 class="sec-head">
+              <span class="cut sec-no" data-fill="#2511F5">03</span>
+              <span class="cut" data-fill="#fff">사용 방법</span>
+            </h2>
+            <ol class="steps">
+              <li class="step">
+                <figure class="ph" data-img="step1"></figure>
+                <h3><span class="cut step-no" data-fill="#000">1</span>들어가기</h3>
+                <p>처음 화면에서 다섯 명 중 자기 이름을 누르고, 비밀번호로 자신의 생일 네 자리를 입력합니다. 사람마다 고유한 색이 정해져 있어, 이후 만드는 스티커의 테두리와 화면 곳곳이 그 색으로 물듭니다. 한 번 들어가면 같은 기기에서는 로그인이 유지됩니다.</p>
+              </li>
+              <li class="step">
+                <figure class="ph" data-img="step2"></figure>
+                <h3><span class="cut step-no" data-fill="#000">2</span>스티커 만들기</h3>
+                <p>홈 화면에서는 웹캠에 비친 내 모습 위로, 오려질 영역이 내 색의 점선으로 미리 보입니다. Enter를 누르면 3초 뒤 사진이 찍히고, 사람의 실루엣을 따라 스티커가 오려집니다. 친구와 함께 찍으면 한 장의 스티커에 같이 담깁니다.</p>
+              </li>
+              <li class="step">
+                <figure class="ph" data-img="step3"></figure>
+                <h3><span class="cut step-no" data-fill="#000">3</span>보드에 붙이기</h3>
+                <p>만든 스티커는 그날의 보드로 옮겨집니다. 보드에는 오늘 다섯 명이 만든 스티커가 모두 모입니다. 스티커를 붙이는 데에는 마우스 대신 손을 씁니다.</p>
+                <ul class="hands">
+                  <li>왼손 엄지와 검지 사이를 벌리고 좁혀 크기를 정합니다.</li>
+                  <li>왼손을 기울여 각도를 정합니다.</li>
+                  <li>오른손으로 꼬집어 잡은 뒤, 원하는 자리에서 손을 떼면 붙습니다.</li>
+                </ul>
+                <p>붙인 스티커를 클릭하면 짧은 글을 남기거나 지울 수 있습니다.</p>
+              </li>
+              <li class="step">
+                <figure class="ph" data-img="step4"></figure>
+                <h3><span class="cut step-no" data-fill="#000">4</span>콜렉트북 보기</h3>
+                <p>만든 스티커는 날짜와 함께 자동으로 콜렉트북에 수집됩니다. 나의 콜렉트북뿐 아니라 친구의 콜렉트북, 다섯 명 모두의 콜렉트북도 넘겨볼 수 있습니다. 스티커를 누르면 언제 만들었는지, 어떤 말을 남겼는지 크게 볼 수 있습니다.</p>
+              </li>
+              <li class="step">
+                <figure class="ph" data-img="step5"></figure>
+                <h3><span class="cut step-no" data-fill="#000">5</span>찾아보기</h3>
+                <p>지금 짓고 있는 표정과 몸짓으로 닮은 스티커를 찾을 수 있습니다. 웹캠 앞에서 표정과 몸짓을 바꾸면 비슷한 스티커가 실시간으로 바뀌어 나타나고, Enter를 누르면 3초 뒤 찍힌 모습으로 가장 닮은 스티커가 골라집니다.</p>
+              </li>
+              <li class="step">
+                <figure class="ph" data-img="step6"></figure>
+                <h3><span class="cut step-no" data-fill="#000">6</span>내보내기</h3>
+                <p>콜렉트북과 찾아보기의 스티커는 끌어서 카카오톡이나 바탕화면으로 옮길 수 있습니다. 인스타그램 DM으로 보내려면 설정의 '확장 프로그램 다운'에서 크롬 확장 프로그램을 설치하면 됩니다. 그러면 스티커를 DM 창에 바로 끌어다 놓을 수 있습니다.</p>
+              </li>
+            </ol>
+          </section>
+
+          <!-- 04 피드백 → 반영 -->
+          <section class="doc-sec">
+            <h2 class="sec-head">
+              <span class="cut sec-no" data-fill="#78FF4E">04</span>
+              <span class="cut" data-fill="#fff">피드백</span>
+              <span class="sec-sub">피드백, 관찰 이후 디벨롭한 내용</span>
+            </h2>
+            <div class="fb">
+              <div class="fb-row">
+                <h3 class="fb-title"><span class="cut" data-fill="#000">교수님 피드백</span></h3>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#fff">피드백</span>
+                  <p>처음 시각화했을 때는 스티커보다 목소리를 녹음하고 글을 남기는 공유 앨범 기능의 비중이 더 컸습니다. 이 부분 때문에 다섯 사람을 위한 앱이 아니라 범용적인 방향으로 흘러간 것 같다는 피드백을 받았습니다. 또 인스타그램 스티커는 사람의 윤곽선을 따라 오려 내는 컷아웃 방식으로 만들어지는데, 손으로 투박한 선을 직접 그리는 방식은 스티커를 떠올리게 하지 않는다는 평가도 있었습니다. 전체적으로 스티커라는 특징적인 아이디어가 흐려졌다는 의견이었습니다.</p>
+                </div>
+                <div class="fb-arrow" aria-hidden="true">→</div>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#000">반영</span>
+                  <p>스티커와 동떨어진 목소리 녹음 기능은 빼고, 사람의 윤곽선을 따라 스티커를 만드는 방식으로 바꾸었습니다. 또 다섯 사람의 특징을 담아 각자를 떠올리게 하는 메인 컬러를 정하고, 모든 페이지에 알맞게 활용했습니다. 스티커에 어울리는, 몸을 쓰는 조작 방법을 고민하다가 '찾아보기' 기능도 더했습니다. 표정과 몸짓으로 비슷한 스티커를 찾아, 상황에 맞는 스티커를 고를 수 있습니다.</p>
+                </div>
+              </div>
+              <div class="fb-row">
+                <h3 class="fb-title"><span class="cut" data-fill="#000">그룹 피드백</span></h3>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#fff">피드백</span>
+                  <p>인스타그램 채팅방에서 쓸 수 있는 스티커였으면 좋겠다는 의견이 공통으로 나왔습니다. 웹 안에 채팅방을 만드는 방향에 대한 이야기도 있었습니다. 손으로 스티커 아웃라인을 만드는 방식이 좋다는 의견도 있었습니다.</p>
+                </div>
+                <div class="fb-arrow" aria-hidden="true">→</div>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#000">반영</span>
+                  <p>인스타그램에서도 스티커를 쓸 수 있도록 크롬 확장 프로그램을 함께 만들었습니다. 스티커북에서 스티커를 끌어다 놓으면 채팅방에 사진으로 자동 첨부됩니다. 손으로 직접 아웃라인을 그리는 방식은 쓰지 않았지만, 좋은 평가를 받은 스티커의 굵은 아웃라인은 그대로 살렸습니다.</p>
+                </div>
+              </div>
+              <div class="fb-row">
+                <h3 class="fb-title"><span class="cut" data-fill="#000">실사용 관찰</span></h3>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#fff">관찰</span>
+                  <p>친구들의 컴퓨터에서 화면이 많이 버벅이는 문제가 있었습니다. 또 사물을 몸 안쪽에 들고 찍으면 사물 때문에 몸이 파이거나, 몸통의 형태를 제대로 인식하지 못하는 문제도 있었습니다.</p>
+                </div>
+                <div class="fb-arrow" aria-hidden="true">→</div>
+                <div class="fb-col">
+                  <span class="cut fb-tag" data-fill="#000">반영</span>
+                  <p>여러 개의 학습 모델을 사용하기 때문에 프로그램이 무거울 수밖에 없습니다. 대신 초당 화면을 그리는 횟수, 스티커를 그리는 방식, 반사 효과, 컷아웃 선 미리보기를 알맞게 조정해 최대한 가볍게 만들었습니다. 몸 안쪽의 사물이 잘리던 문제는, 실루엣 안쪽 공간을 지우지 않고 바깥 아웃라인을 따라 스티커를 만드는 방식으로 바꾸어 해결했습니다.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </article>
+      </div>
+      <div class="pbody" data-k="video">
+        <article class="doc doc-video">
+          <!-- 링크: href에 주소를 넣고 글자를 바꾸면 됨 -->
+          <p class="vlink-row"><a class="vlink" href="#" target="_blank" rel="noopener">링크 자리</a></p>
+          <!-- 영상 자리: 나중에 <video> 또는 유튜브 iframe으로 바꿔 넣으면 됨 -->
+          <figure class="ph video" data-video="main"></figure>
+        </article>
+      </div>
     </div>
+    <canvas id="sidLines"></canvas>
 
     <script>
-      // 메뉴 클릭 시 iframe에 해당 폴더의 index.html을 불러옴
-      function loadHomework(folderName) {
-        document.getElementById("viewer").src = folderName + "/index.html?v=2";
+      // 시안 크기 (이 픽셀 값들을 기준으로 위치·크기를 정함)
+      const DESIGN_W = 8000,
+        DESIGN_H = 5000;
+
+      // ───────────────────────────────────────────
+      // 프로젝트 목록
+      //   box: 시안에서 프로젝트가 차지한 자리 (x, y, w, h) — 없으면 오른쪽 무대를 꽉 채움
+      //   size: 프로젝트 화면 원래 크기 / crop: 그중 실제로 보이는 부분
+      //   (Homework1은 700×1200 캔버스를 0.8배로 가운데 위에 그려서 가운데 560×960만 보임)
+      // ───────────────────────────────────────────
+      const PROJECTS = [
+        {
+          id: "Homework1",
+          label: "Homework 1",
+          title: "레모네이드 팡!",
+          theme: "lemon",
+          titleDX: -10,
+          box: { x: 2793, y: 406, w: 2544, h: 4372 },
+          size: { w: 700, h: 960 },
+          crop: { x: 70, y: 0, w: 560, h: 960 },
+        },
+        {
+          id: "Homework2",
+          label: "Homework 2",
+          title: "떨어지는 이파리의 꽃말은 중간고사",
+          theme: "blue",
+          titleDX: 100,
+          box: { x: 1336, y: 1500, w: 5431, h: 1917 },
+          size: { w: 1360, h: 480 },
+        },
+        {
+          id: "NOsTElgia",
+          label: "NOsTElgia",
+          title: "NOsTElgia(노스텔지어)",
+          theme: "nostel",
+          titleDX: -17,
+        },
+        {
+          id: "SIDIker book",
+          label: "SIDIker book!",
+          title: "SIDIker book!",
+          theme: "sidiker",
+          titleDX: -17,
+        },
+      ];
+      const MIN_MARGIN = 24; // Homework1·2 화면 주변 최소 여백 (px)
+      const STAGE = { x: 615, y: 215 }; // 꽉 채우는 프로젝트의 왼쪽 위 (시안 기준)
+
+      // ───────────────────────────────────────────
+      // 페이지별 스타일 — 넘어갈 때 이 값들 사이를 부드럽게 오감
+      //   (titleDX: 제목 글자를 그 기준에서 시안대로 옮기는 정도, 시안 픽셀)
+      //   titleAt: 제목 글자 가운데 기준 — "box"(제목 칸 가운데) / "stage"(무대 가운데)
+      // ───────────────────────────────────────────
+      const PRETENDARD = '"Pretendard", "Pretendard Variable", sans-serif';
+      const NONE = "rgba(0,0,0,0)";
+      const THEMES = {
+        lemon: {
+          titleAt: "box",
+          vars: {
+            "--bg": "#FFF809",
+            "--hdr-bg": "#FFFFFF",
+            "--hdr-fg": "#000000",
+            "--it-bg": "#FFFDA6",
+            "--it-fg": "#000000",
+            "--hov-bg": "#FFFFFF",
+            "--on-bg": "#000000",
+            "--on-fg": "#FFF809",
+            "--line": "rgba(255,253,166,0)",
+            "--top-rule": NONE,
+            "--vrule": NONE,
+            "--stage-rule": NONE,
+            "--blobA": "0",
+            "--font": PRETENDARD,
+          },
+        },
+        blue: {
+          titleAt: "box",
+          vars: {
+            "--bg": "#1B0CE1",
+            "--hdr-bg": "#000000",
+            "--hdr-fg": "#FFFFFF",
+            "--it-bg": "#0110A9",
+            "--it-fg": "#FFFFFF",
+            "--hov-bg": "#000000",
+            "--on-bg": "#FFFFFF",
+            "--on-fg": "#000000",
+            "--line": "rgba(1,16,169,0)",
+            "--top-rule": NONE,
+            "--vrule": NONE,
+            "--stage-rule": NONE,
+            "--blobA": "0",
+            "--font": PRETENDARD,
+          },
+        },
+        nostel: {
+          titleAt: "stage",
+          vars: {
+            "--bg": "#FFFFFF",
+            "--hdr-bg": "#FFFFFF",
+            "--hdr-fg": "#000000",
+            "--it-bg": "#FFFFFF",
+            "--it-fg": "#000000",
+            "--hov-bg": "#EDEDED",
+            "--on-bg": "#000000",
+            "--on-fg": "#FFFFFF",
+            "--line": "#000000",
+            "--top-rule": NONE, // 맨 위 창과 닿는 가로선은 없음
+            "--vrule": "#000000",
+            "--stage-rule": "#000000",
+            "--blobA": "0",
+            "--font": '"PyeonsanBetaA", serif',
+          },
+        },
+        // SIDIker: 같은 구조, 상자 대신 글자 윤곽을 투박하게 따라 오린 바탕 (앱 버튼과 같은 방식)
+        sidiker: {
+          titleAt: "stage",
+          vars: {
+            "--bg": "#FFFFFF",
+            "--hdr-bg": "rgba(255,255,255,0)",
+            "--hdr-fg": "#000000",
+            "--it-bg": "rgba(255,255,255,0)",
+            "--it-fg": "#000000",
+            "--hov-bg": "rgba(255,255,255,0)",
+            "--on-bg": "rgba(255,255,255,0)",
+            "--on-fg": "#FFFFFF",
+            "--line": "rgba(255,255,255,0)",
+            "--top-rule": NONE,
+            "--vrule": NONE,
+            "--stage-rule": NONE,
+            "--blobA": "1",
+            "--font": PRETENDARD,
+          },
+        },
+      };
+
+      // ── SIDIker 바탕 모양 (앱의 BTN_PAD / BTN_ROUGH / BTN_STROKE와 같은 비율)
+      const BLOB_PAD = 0.55; // 바탕이 글자 밖으로 나오는 정도 (글자 크기 배수)
+      const BLOB_ROUGH = 0.12; // 윤곽선 투박함
+      const BLOB_STROKE = 0.25; // 윤곽선 두께 (글자 크기 배수, 앱: 16px 글자에 4px)
+      const BLOB_RES = 2; // 모양 계산 해상도
+
+      // ───────────────────────────────────────────
+      const root = document.documentElement;
+      const menu = document.getElementById("menu");
+      const frame = document.getElementById("frame");
+      const titleEl = document.getElementById("title");
+      const titleTxt = titleEl.querySelector(".txt");
+      let unit = 1; // 크기 단위: 글자·칸 크기 (창을 줄여도 그대로)
+      let uw = 1, // 간격 단위: 창 너비에 따라 줄어듦
+        uh = 1; //            창 높이에 따라 줄어듦
+      let current = null;
+      let iframe = null;
+
+      PROJECTS.forEach((p) => {
+        const b = document.createElement("div");
+        b.className = "blk";
+        b.dataset.id = p.id;
+        b.innerHTML = '<span class="txt"></span>';
+        b.querySelector(".txt").textContent = p.label;
+        b.addEventListener("click", () => loadHomework(p.id));
+        menu.appendChild(b);
+      });
+
+      // 창 크기 → 시안 1픽셀 크기
+      function fitUnit() {
+        // 크기는 "브라우저를 화면 가득 띄웠을 때" 기준으로 고정 → 창을 줄여도 글자·칸은 그대로
+        //   창을 줄이면 칸 사이 간격만 좁아짐
+        const sw0 = screen.availWidth || innerWidth,
+          sh0 = screen.availHeight || innerHeight;
+        unit = Math.min(sw0 / DESIGN_W, sh0 / DESIGN_H);
+        uw = Math.min(unit, innerWidth / DESIGN_W);
+        uh = Math.min(unit, innerHeight / DESIGN_H);
+        root.style.setProperty("--u", unit + "px");
+        // 선이 지나가는 자리는 정수 픽셀로 맞춤 (소수 위치면 선이 흐려지거나 두께가 달라 보임)
+        const px = (v) => Math.round(v * unit) + "px";
+        root.style.setProperty("--menuY", px(181.5)); // 제목줄(= 메뉴 한 칸 높이) 바로 아래
+        root.style.setProperty("--itemH", px(181.5));
+        root.style.setProperty("--colW", px(578));
+        // 이름 칸: 위아래 여백을 Homework1 칸과 같게 (= 메뉴 한 칸 높이 + 늘어난 한 줄 간격)
+        root.style.setProperty("--credH", px(181.5 + 67 * 1.985));
+        root.style.setProperty("--stageX", px(615));
+        root.style.setProperty("--stageRuleY", px(211));
+        // 위 줄 세로선: 아카이브 이름 칸 오른쪽, 제목 칸 왼쪽·오른쪽
+        document.getElementById("vr1").style.left = topGeo().hdrR - 1 + "px";
+        if (ttlCur) applyTitleBox(ttlCur[0], ttlCur[1], false);
       }
+
+      // 위 줄 칸 경계 (화면 px): 칸 크기는 고정, 칸 사이·오른쪽 여백은 창에 따라 줄어듦
+      //   (제목 칸은 지금 위치 — 페이지를 넘길 때 움직이는 중이면 그 중간 위치)
+      function topGeo() {
+        const hdrR = Math.round(1205 * unit);
+        const base = baseTitleBox();
+        const [ttlL, ttlR] = ttlCur || base;
+        return { hdrR, ttlL, ttlR };
+      }
+      // 시안의 제목 칸 자리
+      function baseTitleBox() {
+        const hdrR = Math.round(1205 * unit);
+        const L = hdrR + (1828 - 1205) * uw;
+        const R = Math.max(L + 10, innerWidth - 1658 * uw);
+        return [L, R];
+      }
+      // 제목 칸 가운데 (시안 자리 기준)
+      function titleBoxCenter() {
+        const [L, R] = baseTitleBox();
+        return (L + R) / 2;
+      }
+      function stageCenter() {
+        return (Math.round(578 * unit) + innerWidth) / 2;
+      }
+
+      // 제목 칸 + 글자 위치
+      //   글자 위치는 페이지마다 정해진 자리(제목 칸 가운데 / 무대 가운데)이고,
+      //   칸은 글자를 가운데 두도록 양옆 여백을 똑같이 맞춰 따라감 (넘어갈 때 부드럽게 움직임)
+      let ttlCur = null,
+        ttlAnim = 0;
+      function titleTarget(p) {
+        const [L0, R0] = baseTitleBox();
+        const hdrR = Math.round(1205 * unit);
+        const cx =
+          (THEMES[p.theme].titleAt === "stage" ? stageCenter() : (L0 + R0) / 2) +
+          (p.titleDX || 0) * uw;
+        let half = (R0 - L0) / 2;
+        half = Math.max(5, Math.min(half, cx - hdrR - 10, innerWidth - cx));
+        return [Math.round(cx - half), Math.round(cx + half)];
+      }
+      function applyTitleBox(L, R, redraw = true) {
+        ttlCur = [L, R];
+        root.style.setProperty("--ttlL", L + "px");
+        root.style.setProperty("--ttlR", innerWidth - R + "px");
+        document.getElementById("vr2").style.left = Math.round(L) - 1 + "px";
+        document.getElementById("vr3").style.left = Math.round(R) - 1 + "px";
+        if (redraw) drawSidLines();
+      }
+      function placeTitle(p, instant) {
+        const [tL, tR] = titleTarget(p);
+        cancelAnimationFrame(ttlAnim);
+        if (instant || !ttlCur) {
+          applyTitleBox(tL, tR);
+          return;
+        }
+        const [sL, sR] = ttlCur;
+        const t0 = performance.now(),
+          D = 700;
+        const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+        const step = (now) => {
+          const t = Math.min(1, (now - t0) / D),
+            e = ease(t);
+          applyTitleBox(sL + (tL - sL) * e, sR + (tR - sR) * e);
+          if (t < 1) ttlAnim = requestAnimationFrame(step);
+        };
+        ttlAnim = requestAnimationFrame(step);
+      }
+
+      // 프로젝트 자리 정하기
+      function placeFrame(p, instant) {
+        let fx, fy, fw, fh, s = 1, iw, ih, cx = 0, cy = 0;
+        if (p.box) {
+          // 시안 크기 그대로 두고 주변 여백만 창에 따라 줄임
+          //   (창이 너무 작아 여백을 다 줄여도 안 들어가면 그때만 작품 크기를 줄임)
+          const colW = Math.round(578 * unit),
+            rowH = Math.round(181.5 * unit);
+          const gl = (p.box.x - 578) * uw,
+            gr = (DESIGN_W - p.box.x - p.box.w) * uw,
+            gt = (p.box.y - 181.5) * uh,
+            gb = (DESIGN_H - p.box.y - p.box.h) * uh;
+          // 작품 크기: 시안 크기 그대로, 공간이 모자랄 때만 줄임
+          //   (줄이기 전에 여백을 먼저 MIN_MARGIN까지 줄임)
+          const aw = innerWidth - colW - MIN_MARGIN * 2,
+            ah = innerHeight - rowH - MIN_MARGIN * 2;
+          const u = Math.max(0.01, Math.min(unit, aw / p.box.w, ah / p.box.h));
+          fw = p.box.w * u;
+          fh = p.box.h * u;
+          // 위치: 여유가 있으면 시안 여백 비율대로, 없으면 남는 공간 가운데
+          const fitIn = (start, len, size, g0, g1) => {
+            const free = len - size;
+            if (free >= g0 + g1) return start + g0 + (free - g0 - g1) / 2;
+            return start + free / 2;
+          };
+          fx = fitIn(colW, innerWidth - colW, fw, gl, gr);
+          fy = fitIn(rowH, innerHeight - rowH, fh, gt, gb);
+          const c = p.crop || { x: 0, y: 0, w: p.size.w, h: p.size.h };
+          s = fw / c.w;
+          cx = c.x * s;
+          cy = c.y * s;
+          iw = p.size.w;
+          ih = p.size.h;
+        } else {
+          if (p.theme === "sidiker") {
+            // 삐뚤한 선 한가운데까지 화면을 넣고, 선 바깥은 구획선 캔버스가 흰색으로 덮음
+            const sw = Math.max(1, 67 * unit * BLOB_STROKE);
+            fx = Math.round(578 * unit) - sw / 2;
+            fy = Math.round(181.5 * unit) - sw / 2;
+          } else {
+            fx = Math.round(578 * unit); // 왼쪽 세로선 바로 옆부터 (틈 없이)
+            fy = Math.round(181.5 * unit) + 1; // 제목줄 아래 선 바로 아래
+          }
+          fw = innerWidth - fx;
+          fh = innerHeight - fy;
+          iw = fw;
+          ih = fh;
+        }
+        if (instant) frame.style.transition = "none";
+        frame.style.left = fx + "px";
+        frame.style.top = fy + "px";
+        frame.style.width = fw + "px";
+        frame.style.height = fh + "px";
+        if (instant) {
+          frame.offsetWidth;
+          frame.style.transition = "";
+        }
+        const pn = document.getElementById("panel");
+        if (instant) pn.style.transition = "none";
+        pn.style.left = fx + "px";
+        pn.style.top = fy + "px";
+        pn.style.width = fw + "px";
+        pn.style.height = fh + "px";
+        if (instant) {
+          pn.offsetWidth;
+          pn.style.transition = "";
+        }
+        if (iframe) {
+          iframe.style.width = iw + "px";
+          iframe.style.height = ih + "px";
+          iframe.style.left = -cx + "px";
+          iframe.style.top = -cy + "px";
+          iframe.style.transform = p.box ? "scale(" + s + ")" : "none";
+        }
+      }
+
+      function applyTheme(name) {
+        const t = THEMES[name].vars;
+        const prevFont = root.style.getPropertyValue("--font");
+        if (!prevFont || prevFont === t["--font"]) {
+          for (const k in t) root.style.setProperty(k, t[k]);
+          redrawBlobs();
+          return;
+        }
+        // 글꼴은 섞을 수 없으니: 색은 바로 바뀌기 시작하고, 글자만 잠깐 흐려졌다가 새 글꼴로
+        document.body.classList.add("swap");
+        for (const k in t) if (k !== "--font") root.style.setProperty(k, t[k]);
+        setTimeout(() => {
+          root.style.setProperty("--font", t["--font"]);
+          Promise.all([
+            document.fonts.load('67px "PyeonsanBetaA"', "가A"),
+            document.fonts.load('500 67px "Pretendard"', "가A"),
+          ])
+            .catch(() => {})
+            .then(() => {
+              redrawBlobs();
+              document.body.classList.remove("swap");
+            });
+        }, 260);
+      }
+
+      // 프로젝트 열기
+      function loadHomework(id) {
+        const p = PROJECTS.find((q) => q.id === id) || PROJECTS[0];
+        if (current === p) return;
+        const first = !current;
+        current = p;
+        try {
+          history.replaceState(null, "", "#" + encodeURIComponent(p.id));
+        } catch (e) {}
+
+        menu.querySelectorAll(".blk").forEach((b) =>
+          b.classList.toggle("on", b.dataset.id === p.id),
+        );
+        const blob = titleTxt.querySelector("canvas.blob");
+        titleTxt.textContent = p.title;
+        if (blob) titleTxt.appendChild(blob);
+        placeTitle(p, first);
+        document.body.classList.toggle("sid-open", p.theme === "sidiker");
+        selectSub("use"); // 들어가면 늘 "사용하기"부터
+        applyTheme(p.theme);
+
+        // 이전 프로젝트는 흐려지며 사라지고, 매번 새 iframe으로 띄움
+        //   (같은 iframe을 다시 쓰면 이전 프로젝트가 바깥 페이지에 걸어 둔 스크롤 처리가 남음)
+        const old = iframe;
+        if (old) {
+          old.classList.remove("show");
+          setTimeout(() => old.remove(), 360);
+        }
+        const f = document.createElement("iframe");
+        f.setAttribute("allow", "camera; microphone; clipboard-read; clipboard-write");
+        iframe = f;
+        placeFrame(p, first);
+        frame.appendChild(f);
+
+        let loaded = false,
+          moved = first;
+        const reveal = () => {
+          if (loaded && moved && iframe === f) {
+            f.classList.add("show");
+            try {
+              f.focus();
+            } catch (e) {}
+          }
+        };
+        f.addEventListener("load", () => {
+          loaded = true;
+          reveal();
+        });
+        if (!first)
+          setTimeout(() => {
+            moved = true;
+            reveal();
+          }, 700);
+        f.src = p.id + "/index.html?v=3";
+      }
+
+      // ───────────────────────────────────────────
+      // SIDIker 바탕: 글자를 부풀려 한 덩어리로 만들고 윤곽을 투박하게 따라감
+      // ───────────────────────────────────────────
+      function roughBlob(lines, px, lineH, family, weight = 500, padRatio = BLOB_PAD) {
+        const S = px * BLOB_RES;
+        const pad = Math.ceil(S * padRatio) + 3;
+        const cv = document.createElement("canvas");
+        const ctx = cv.getContext("2d", { willReadFrequently: true });
+        const font = weight + " " + S + "px " + family;
+        ctx.font = font;
+        const lh = lineH * BLOB_RES;
+        let tw = 0;
+        lines.forEach((l) => (tw = Math.max(tw, ctx.measureText(l).width)));
+        cv.width = Math.ceil(tw) + pad * 2;
+        cv.height = Math.ceil(lh * lines.length) + pad * 2;
+        ctx.font = font;
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#000";
+        lines.forEach((l, i) => ctx.fillText(l, pad, pad + lh * (i + 0.5)));
+        if (lines.length > 1) {
+          // 여러 줄이면 줄 사이를 이어서 한 덩어리로
+          let mw = Infinity;
+          lines.forEach((l) => (mw = Math.min(mw, ctx.measureText(l).width)));
+          ctx.fillRect(pad, pad + lh * 0.5, mw * 0.8, lh * (lines.length - 1));
+        }
+        const w = cv.width,
+          h = cv.height;
+        const d = ctx.getImageData(0, 0, w, h).data;
+        let m = new Uint8Array(w * h);
+        for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 100 ? 1 : 0;
+        m = dilate(m, w, h, Math.round(S * padRatio));
+        m = fillHoles(m, w, h);
+        let pts = traceOutline(m, w, h).map((p) => ({
+          x: (p.x + 0.5) / BLOB_RES,
+          y: (p.y + 0.5) / BLOB_RES,
+        }));
+        pts = chaikin(simplifyClosed(pts, px * BLOB_ROUGH));
+        // 글자 상자(가운데) 기준으로 맞추기 위해 캔버스 전체 크기를 돌려줌
+        return { pts, w: w / BLOB_RES, h: h / BLOB_RES };
+      }
+
+      function dilate(m, w, h, r) {
+        const tmp = new Uint8Array(m.length),
+          out = new Uint8Array(m.length);
+        for (let y = 0; y < h; y++) {
+          let c = 0;
+          const row = y * w;
+          for (let x = 0; x < Math.min(r, w); x++) c += m[row + x];
+          for (let x = 0; x < w; x++) {
+            if (x + r < w) c += m[row + x + r];
+            if (x - r - 1 >= 0) c -= m[row + x - r - 1];
+            tmp[row + x] = c > 0 ? 1 : 0;
+          }
+        }
+        for (let x = 0; x < w; x++) {
+          let c = 0;
+          for (let y = 0; y < Math.min(r, h); y++) c += tmp[y * w + x];
+          for (let y = 0; y < h; y++) {
+            if (y + r < h) c += tmp[(y + r) * w + x];
+            if (y - r - 1 >= 0) c -= tmp[(y - r - 1) * w + x];
+            out[y * w + x] = c > 0 ? 1 : 0;
+          }
+        }
+        return out;
+      }
+
+      function fillHoles(m, w, h) {
+        const out = new Uint8Array(m.length);
+        const st = [];
+        const push = (i) => {
+          if (!m[i] && !out[i]) {
+            out[i] = 1;
+            st.push(i);
+          }
+        };
+        for (let x = 0; x < w; x++) {
+          push(x);
+          push((h - 1) * w + x);
+        }
+        for (let y = 0; y < h; y++) {
+          push(y * w);
+          push(y * w + w - 1);
+        }
+        while (st.length) {
+          const j = st.pop(),
+            x = j % w;
+          if (x > 0) push(j - 1);
+          if (x < w - 1) push(j + 1);
+          if (j >= w) push(j - w);
+          if (j < (h - 1) * w) push(j + w);
+        }
+        return out.map((v) => 1 - v);
+      }
+
+      function traceOutline(m, w, h) {
+        const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && m[y * w + x] === 1;
+        let start = m.indexOf(1);
+        if (start < 0) return [];
+        const sx = start % w,
+          sy = (start - sx) / w;
+        const D = [[-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1]];
+        const out = [{ x: sx, y: sy }];
+        let px = sx,
+          py = sy,
+          back = 0;
+        for (let n = 0; n < m.length * 4; n++) {
+          let found = false;
+          for (let i = 1; i <= 8; i++) {
+            const dd = (back + i) % 8;
+            const nx = px + D[dd][0],
+              ny = py + D[dd][1];
+            if (at(nx, ny)) {
+              back = (dd + 5) % 8;
+              px = nx;
+              py = ny;
+              found = true;
+              break;
+            }
+          }
+          if (!found || (px === sx && py === sy)) break;
+          out.push({ x: px, y: py });
+        }
+        return out;
+      }
+
+      function chaikin(pts) {
+        const out = [];
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i],
+            b = pts[(i + 1) % pts.length];
+          out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+          out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+        }
+        return out;
+      }
+
+      function simplifyClosed(pts, eps) {
+        if (pts.length < 4) return pts;
+        const keep = new Uint8Array(pts.length);
+        const seg = (p, a, b) => {
+          const dx = b.x - a.x,
+            dy = b.y - a.y,
+            l2 = dx * dx + dy * dy;
+          if (!l2) return Math.hypot(p.x - a.x, p.y - a.y);
+          const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+          return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+        };
+        const rec = (i0, i1) => {
+          let md = 0,
+            mi = -1;
+          for (let i = i0 + 1; i < i1; i++) {
+            const dd = seg(pts[i], pts[i0], pts[i1]);
+            if (dd > md) {
+              md = dd;
+              mi = i;
+            }
+          }
+          if (md > eps && mi > 0) {
+            keep[mi] = 1;
+            rec(i0, mi);
+            rec(mi, i1);
+          }
+        };
+        const half = Math.floor(pts.length / 2);
+        keep[0] = keep[half] = 1;
+        rec(0, half);
+        rec(half, pts.length - 1);
+        keep[pts.length - 1] = 1;
+        return pts.filter((_, i) => keep[i]);
+      }
+
+      // 글자마다 바탕 그리기 (흰 바탕 + 검은 윤곽선 / 지금 페이지는 검게 채움)
+      function drawBlob(txt) {
+        const lines = [];
+        let cur = "";
+        txt.childNodes.forEach((n) => {
+          if (n.nodeName === "BR") {
+            lines.push(cur);
+            cur = "";
+          } else if (n.nodeType === 3) cur += n.textContent;
+        });
+        lines.push(cur);
+        const cs = getComputedStyle(txt);
+        const fs = parseFloat(cs.fontSize);
+        const lh = parseFloat(cs.lineHeight) || fs * 1.2;
+        if (!fs) return;
+        const sh = roughBlob(lines, fs, lh, PRETENDARD);
+        const sw = Math.max(1, fs * BLOB_STROKE);
+        const dpr = window.devicePixelRatio || 1;
+        let cv = txt.querySelector("canvas.blob");
+        if (!cv) {
+          cv = document.createElement("canvas");
+          cv.className = "blob";
+          txt.appendChild(cv);
+        }
+        const W = sh.w + sw * 2,
+          H = sh.h + sw * 2;
+        cv.width = Math.ceil(W * dpr);
+        cv.height = Math.ceil(H * dpr);
+        cv.style.width = W + "px";
+        cv.style.height = H + "px";
+        const c = cv.getContext("2d");
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.beginPath();
+        sh.pts.forEach((p, i) =>
+          i ? c.lineTo(p.x + sw, p.y + sw) : c.moveTo(p.x + sw, p.y + sw),
+        );
+        c.closePath();
+        const on = txt.parentElement.classList.contains("on");
+        c.lineJoin = "round";
+        c.lineWidth = sw;
+        c.strokeStyle = "#000";
+        c.fillStyle = on ? "#000" : "#fff";
+        c.fill();
+        c.stroke();
+      }
+
+      // SIDIker 모양은 늘 Pretendard 기준으로 계산 (다른 페이지에선 투명이라 안 보임)
+      // ── SIDIker 구획선: Homework1의 칸 경계 자리에 삐뚤삐뚤한 검은 선
+      //   (아카이브 이름 칸·제목 칸의 아래와 양옆, 이름 칸의 위와 오른쪽)
+      const BOX_IDS = ["hdr", "cred"]; // 이 칸의 글자는 바탕 없이 글자만
+      const LINE_WOBBLE = 0.14; // 흔들림 크기 (글자 크기 배수)
+      const LINE_STEP = 0.45; // 꺾이는 점 간격 (글자 크기 배수)
+
+      function seeded(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a = (a * 1664525 + 1013904223) >>> 0;
+          return a / 4294967296;
+        };
+      }
+
+      function drawSidLines() {
+        const cv = document.getElementById("sidLines");
+        const W = innerWidth,
+          H = innerHeight;
+        const dpr = window.devicePixelRatio || 1;
+        cv.width = Math.ceil(W * dpr);
+        cv.height = Math.ceil(H * dpr);
+        cv.style.width = W + "px";
+        cv.style.height = H + "px";
+        const c = cv.getContext("2d");
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.clearRect(0, 0, W, H);
+        const fs = 67 * unit;
+        const sw = Math.max(1, fs * BLOB_STROKE);
+        const wob = Math.max(0.6, fs * LINE_WOBBLE);
+        const step = Math.max(4, fs * LINE_STEP);
+        const rnd = seeded(20261207);
+        const line = (x0, y0, x1, y1) => {
+          const len = Math.hypot(x1 - x0, y1 - y0);
+          const n = Math.max(2, Math.round(len / step));
+          const nx = -(y1 - y0) / len,
+            ny = (x1 - x0) / len; // 선에 수직인 방향으로만 흔듦
+          const pts = [];
+          for (let i = 0; i <= n; i++) {
+            const t = i / n;
+            const j = i === 0 || i === n ? 0 : (rnd() * 2 - 1) * wob;
+            pts.push([x0 + (x1 - x0) * t + nx * j, y0 + (y1 - y0) * t + ny * j]);
+          }
+          strokes.push(pts); // 맨 마지막에 한꺼번에 그림
+          return pts;
+        };
+        const strokes = [];
+        let activePts = null;
+        const fillPoly = (pts, col) => {
+          c.beginPath();
+          pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+          c.closePath();
+          c.fillStyle = col;
+          c.fill();
+        };
+        c.lineJoin = "round";
+        c.lineCap = "round";
+        c.lineWidth = sw;
+        c.strokeStyle = "#000";
+
+        const rowY = Math.round(181.5 * unit) - sw / 2; // 맨 위 줄 아래
+        const { hdrR, ttlL, ttlR } = topGeo(); // 아카이브 이름 칸 오른쪽, 제목 칸 왼쪽·오른쪽
+        const colW = Math.round(578 * unit); // 왼쪽 칸 너비
+        const credY = H - document.getElementById("cred").offsetHeight; // 이름 칸 위
+
+        const topPts = line(0, rowY, W, rowY); // 맨 위 줄 아래 (끝까지)
+        line(hdrR, 0, hdrR, rowY); // 아카이브 이름 칸 오른쪽
+        line(ttlL, 0, ttlL, rowY); // 제목 칸 왼쪽
+        line(ttlR, 0, ttlR, rowY); // 제목 칸 오른쪽
+        // 메뉴 네 칸: Homework1의 칸 경계 그대로 (각 칸 아래 + 오른쪽)
+        const items = [...document.querySelectorAll("#menu .blk")].map((e) =>
+          e.getBoundingClientRect(),
+        );
+        if (items.length) {
+          const bottomY = items[items.length - 1].bottom - sw / 2;
+          // 지금 페이지 칸은 Homework1처럼 검게 채움 (삐뚤한 가장자리)
+          const onIdx = PROJECTS.indexOf(current);
+          if (onIdx >= 0 && items[onIdx]) {
+            const r = items[onIdx];
+            const top = onIdx === 0 ? rowY : r.top;
+            const pts = [];
+            const edge = (x0, y0, x1, y1) => {
+              const len = Math.hypot(x1 - x0, y1 - y0);
+              const n = Math.max(2, Math.round(len / step));
+              const nx = -(y1 - y0) / len,
+                ny = (x1 - x0) / len;
+              for (let i = 0; i < n; i++) {
+                const t = i / n,
+                  j = (rnd() * 2 - 1) * wob * 0.6;
+                pts.push([x0 + (x1 - x0) * t + nx * j, y0 + (y1 - y0) * t + ny * j]);
+              }
+            };
+            const R = colW - sw / 2,
+              B = Math.min(r.bottom, bottomY + sw / 2);
+            const L = -wob * 3; // 창 왼쪽 끝 밖에서 시작 → 왼쪽 끝까지 꽉 채움
+            edge(L, top, R, top);
+            edge(R, top, R, B);
+            edge(R, B, L, B);
+            edge(L, B, L, top);
+            activePts = pts;
+          }
+          items.forEach((r, i) => {
+            const y = i === items.length - 1 ? bottomY : r.bottom;
+            line(0, y, colW, y); // 칸 아래
+          });
+
+        }
+
+        line(0, credY, colW, credY); // 이름 칸 위
+        // 왼쪽 세로선: 메뉴부터 이름 칸까지 한 줄로 (NOsTElgia처럼)
+        const colPts = line(colW - sw / 2, rowY, colW - sw / 2, H);
+
+        // 프로젝트 화면이 선 밑까지 들어와 있으므로,
+        //   선 바깥(위 줄, 왼쪽 칸)은 흰색으로 덮어서 선과 화면 사이에 틈이 안 보이게 함
+        fillPoly([[-2, -2], [W + 2, -2], ...[...topPts].reverse()], "#fff");
+        fillPoly([[-2, rowY], ...colPts, [-2, H + 2]], "#fff");
+        if (activePts) fillPoly(activePts, "#000");
+        strokes.forEach((pts) => {
+          c.beginPath();
+          pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+          c.stroke();
+        });
+      }
+
+      // ── SIDIker book! 하위 메뉴
+      //   사용하기: 웹앱 / 웹앱 설명·사용 영상: 웹앱은 켜 둔 채 위에 흰 창
+      const subEl = document.getElementById("sub");
+      const panel = document.getElementById("panel");
+      let subKey = "use";
+      const SUB_GAP = 30;
+
+      function layoutSub() {
+        const items = document.querySelectorAll("#menu .blk");
+        if (!items.length) return;
+        // SUB_GAP: SIDIker book! 칸 아래 선과 "사용하기" 사이 간격 (시안 픽셀)
+        subEl.style.top =
+          items[items.length - 1].getBoundingClientRect().bottom + SUB_GAP * unit + "px";
+      }
+
+      function selectSub(k) {
+        subKey = k;
+        subEl.querySelectorAll(".sb").forEach((b) => {
+          b.classList.toggle("on", b.dataset.k === k);
+          const t = b.querySelector(".txt");
+          if (t.querySelector("canvas.blob")) drawBlob(t); // 검게 채움 바꾸기
+        });
+        panel.querySelectorAll(".pbody").forEach((b) =>
+          b.classList.toggle("on", b.dataset.k === k),
+        );
+        if (k === "use") {
+          panel.classList.remove("show");
+          if (iframe)
+            try {
+              iframe.focus(); // 다시 웹앱으로 (키보드·스크롤)
+            } catch (e) {}
+        } else {
+          panel.classList.add("show");
+          panel.scrollTop = 0;
+          drawCuts();
+          panel.focus(); // 흰 창이 떠 있는 동안엔 웹앱에 키 입력이 안 가게
+        }
+      }
+
+      subEl.querySelectorAll(".sb").forEach((b) =>
+        b.addEventListener("click", () => {
+          if (b.dataset.k !== subKey) selectSub(b.dataset.k);
+        }),
+      );
+
+      // ── 웹앱 설명 페이지의 오린 글자 바탕
+      const DARK_FILLS = ["#78FF4E", "#FBF259", "#FFF", "#FFFFFF"]; // 이 바탕엔 검은 글씨
+      let cutsDrawn = false;
+      function drawCuts() {
+        if (!panel.classList.contains("show") && cutsDrawn) return;
+        document.querySelectorAll("#panel .cut").forEach((el) => {
+          const cs = getComputedStyle(el);
+          const fs = parseFloat(cs.fontSize);
+          if (!fs) return;
+          const fill = (el.dataset.fill || "#fff").toUpperCase();
+          const shadow = !!el.dataset.shadow;
+          el.style.color = DARK_FILLS.includes(fill) ? "#000" : "#fff";
+          let cv = el.querySelector(":scope > canvas");
+          if (!el.querySelector(":scope > .ct")) {
+            const t = el.textContent.trim();
+            el.textContent = "";
+            const ct = document.createElement("span");
+            ct.className = "ct";
+            ct.textContent = t;
+            el.appendChild(ct);
+            cv = null;
+          }
+          const text = el.querySelector(":scope > .ct").textContent;
+          const pad = el.dataset.pad ? parseFloat(el.dataset.pad) : BLOB_PAD;
+          const sh = roughBlob([text], fs, fs * 1.2, PRETENDARD, cs.fontWeight || 700, pad);
+          const sw = Math.max(2, Math.min(5, fs * 0.16)); // 윤곽선 두께
+          const sp = shadow ? fs * 0.35 : 0; // 그림자 여유
+          const dpr = window.devicePixelRatio || 1;
+          if (!cv) {
+            cv = document.createElement("canvas");
+            el.appendChild(cv);
+          }
+          const W = sh.w + sw * 2 + sp * 2,
+            H = sh.h + sw * 2 + sp * 2;
+          cv.width = Math.ceil(W * dpr);
+          cv.height = Math.ceil(H * dpr);
+          cv.style.width = W + "px";
+          cv.style.height = H + "px";
+          const c = cv.getContext("2d");
+          c.setTransform(dpr, 0, 0, dpr, 0, 0);
+          c.beginPath();
+          sh.pts.forEach((p, i) =>
+            i ? c.lineTo(p.x + sw + sp, p.y + sw + sp) : c.moveTo(p.x + sw + sp, p.y + sw + sp),
+          );
+          c.closePath();
+          c.lineJoin = "round";
+          if (shadow) {
+            // 스티커처럼 살짝 뜬 그림자
+            c.save();
+            c.shadowColor = "rgba(0,0,0,0.3)";
+            c.shadowBlur = fs * 0.22;
+            c.shadowOffsetX = fs * 0.06;
+            c.shadowOffsetY = fs * 0.1;
+            c.fillStyle = fill;
+            c.fill();
+            c.restore();
+          }
+          c.fillStyle = fill;
+          c.fill();
+          c.lineWidth = sw;
+          c.strokeStyle = "#000";
+          c.stroke();
+        });
+        drawHeroLogo();
+        drawWobbles();
+        cutsDrawn = true;
+      }
+      // ── 설명 페이지 맨 위 로고: 웹앱 로고와 같은 방식을 크게
+      //   "SIDI"는 한 덩어리, 나머지는 한 글자씩 / 보라 바탕 + 흰 글씨 + 그림자
+      const HERO = {
+        size: 72, // 글자 크기
+        gap: 0.32, // 조각 사이 간격 (글자 크기 배수, 웹앱은 0.22)
+        space: 0.6, // 띄어쓰기 간격
+        pad: 0.26, // 바탕이 글자 밖으로 나오는 정도 (웹앱과 같음)
+        rough: 0.08, // 윤곽선 투박함 (웹앱과 같음)
+        color: "#AF61F6",
+      };
+      function drawHeroLogo() {
+        const cv = document.getElementById("heroLogo");
+        if (!cv) return;
+        const R = 2; // 계산 해상도
+        const S = HERO.size * R;
+        const pad = Math.ceil(S * HERO.pad) + 4;
+        const pieces = [];
+        for (const str of ["SIDI", "k", "e", "r", " ", "b", "o", "o", "k", "!"]) {
+          if (str === " ") {
+            pieces.push({ space: true, w: S * HERO.space });
+            continue;
+          }
+          const t = document.createElement("canvas");
+          const x = t.getContext("2d", { willReadFrequently: true });
+          const font = "700 " + S + "px " + PRETENDARD;
+          x.font = font;
+          const m = x.measureText(str);
+          const asc = Math.ceil(m.actualBoundingBoxAscent),
+            desc = Math.ceil(m.actualBoundingBoxDescent);
+          t.width = Math.ceil(m.width) + pad * 2;
+          t.height = asc + desc + pad * 2;
+          x.font = font;
+          x.fillStyle = "#fff";
+          x.fillText(str, pad, pad + asc);
+          const w = t.width,
+            h = t.height;
+          const d = x.getImageData(0, 0, w, h).data;
+          let mk = new Uint8Array(w * h);
+          for (let i = 0; i < mk.length; i++) mk[i] = d[i * 4 + 3] > 100 ? 1 : 0;
+          mk = fillHoles(dilate(mk, w, h, Math.round(S * HERO.pad)), w, h);
+          let pts = traceOutline(mk, w, h).map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 }));
+          pts = chaikin(simplifyClosed(pts, S * HERO.rough));
+          pieces.push({ t, pts, w, h, asc });
+        }
+        const gap = S * HERO.gap;
+        const maxAsc = Math.max(...pieces.filter((p) => !p.space).map((p) => p.asc));
+        const placed = [];
+        let xx = 0;
+        for (const p of pieces) {
+          if (p.space) {
+            xx += p.w;
+            continue;
+          }
+          const xs = p.pts.map((q) => q.x);
+          const mn = Math.min(...xs),
+            mx = Math.max(...xs);
+          placed.push({ ...p, ox: xx - mn, oy: maxAsc - p.asc });
+          xx += mx - mn + gap;
+        }
+        const sh = { blur: 14 * R, x: 4 * R, y: 6 * R }; // 그림자 (웹앱 그림자를 크기에 맞춰 키움)
+        const margin = sh.blur * 2;
+        const W = Math.ceil(xx - gap) + margin * 2;
+        let H = 0;
+        placed.forEach((p) => (H = Math.max(H, p.oy + p.h)));
+        H = Math.ceil(H) + margin * 2;
+        const dpr = window.devicePixelRatio || 1;
+        cv.width = Math.ceil((W / R) * dpr);
+        cv.height = Math.ceil((H / R) * dpr);
+        cv.style.width = W / R + "px";
+        const c = cv.getContext("2d");
+        c.setTransform(dpr / R, 0, 0, dpr / R, 0, 0);
+        const path = () => {
+          c.beginPath();
+          placed.forEach((p) => {
+            p.pts.forEach((q, i) =>
+              i
+                ? c.lineTo(q.x + p.ox + margin, q.y + p.oy + margin)
+                : c.moveTo(q.x + p.ox + margin, q.y + p.oy + margin),
+            );
+            c.closePath();
+          });
+        };
+        c.save();
+        c.shadowColor = "rgba(0,0,0,0.45)";
+        c.shadowBlur = sh.blur * (dpr / R);
+        c.shadowOffsetX = sh.x * (dpr / R);
+        c.shadowOffsetY = sh.y * (dpr / R);
+        path();
+        c.fillStyle = HERO.color;
+        c.fill();
+        c.restore();
+        // 검은 윤곽선: 소제목(제작 계기 등) 바탕과 같은 두께
+        const subFs = parseFloat(getComputedStyle(document.querySelector("#panel .sec-head") || document.body).fontSize) || 22;
+        path();
+        c.lineJoin = "round";
+        c.lineWidth = Math.max(2, Math.min(5, subFs * 0.16)) * R;
+        c.strokeStyle = "#000";
+        c.stroke();
+        placed.forEach((p) => c.drawImage(p.t, p.ox + margin, p.oy + margin));
+      }
+
+      // ── 설명·영상 페이지의 삐뚤삐뚤한 선 (사진 자리, 색 칩, 피드백 구분선)
+      const WOB = { amp: 1.4, step: 16, stroke: 3.5 }; // 흔들림(px), 꺾이는 간격(px), 선 두께(px)
+      function wobPts(x, y, w, h, rnd) {
+        const pts = [];
+        const edge = (x0, y0, x1, y1) => {
+          const len = Math.hypot(x1 - x0, y1 - y0);
+          const n = Math.max(2, Math.round(len / WOB.step));
+          const nx = -(y1 - y0) / len,
+            ny = (x1 - x0) / len;
+          for (let i = 0; i < n; i++) {
+            const t = i / n,
+              j = (rnd() * 2 - 1) * WOB.amp;
+            pts.push([x0 + (x1 - x0) * t + nx * j, y0 + (y1 - y0) * t + ny * j]);
+          }
+        };
+        edge(x, y, x + w, y);
+        edge(x + w, y, x + w, y + h);
+        edge(x + w, y + h, x, y + h);
+        edge(x, y + h, x, y);
+        return pts;
+      }
+      function wobCanvas(el, M) {
+        let cv = el.querySelector(":scope > canvas.wob");
+        if (!cv) {
+          cv = document.createElement("canvas");
+          cv.className = "wob";
+          el.prepend(cv);
+        }
+        const w = el.offsetWidth,
+          h = el.offsetHeight,
+          dpr = window.devicePixelRatio || 1;
+        cv.style.left = -M + "px";
+        cv.style.top = -M + "px";
+        cv.style.width = w + M * 2 + "px";
+        cv.style.height = h + M * 2 + "px";
+        cv.width = Math.ceil((w + M * 2) * dpr);
+        cv.height = Math.ceil((h + M * 2) * dpr);
+        const c = cv.getContext("2d");
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.lineJoin = "round";
+        c.lineCap = "round";
+        return { c, w, h };
+      }
+      const poly = (c, pts) => {
+        c.beginPath();
+        pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+        c.closePath();
+      };
+      function drawWobbles() {
+        let k = 1;
+        // 사진·영상 자리: 흰 테두리 + 회색 자리 + 삐뚤한 검은 선 + 스티커 그림자
+        document.querySelectorAll("#panel .ph").forEach((el) => {
+          const M = 40,
+            B = 10; // 흰 테두리 두께
+          const { c, w, h } = wobCanvas(el, M);
+          if (!w) return;
+          const rnd = seeded(1000 + k++ * 97);
+          const outer = wobPts(M, M, w, h, rnd);
+          c.save();
+          c.shadowColor = "rgba(0,0,0,0.28)";
+          c.shadowBlur = 18;
+          c.shadowOffsetX = 8;
+          c.shadowOffsetY = 10;
+          poly(c, outer);
+          c.fillStyle = "#fff";
+          c.fill();
+          c.restore();
+          c.fillStyle = "#d9d9d9";
+          c.fillRect(M + B, M + B, w - B * 2, h - B * 2);
+          poly(c, outer);
+          c.lineWidth = WOB.stroke;
+          c.strokeStyle = "#000";
+          c.stroke();
+        });
+        // 색 칩
+        document.querySelectorAll("#panel .swatches i").forEach((el) => {
+          const M = 20;
+          const { c, w, h } = wobCanvas(el, M);
+          if (!w) return;
+          const rnd = seeded(2000 + k++ * 97);
+          const pts = wobPts(M, M, w, h, rnd);
+          c.save();
+          c.shadowColor = "rgba(0,0,0,0.22)";
+          c.shadowBlur = 10;
+          c.shadowOffsetX = 4;
+          c.shadowOffsetY = 5;
+          poly(c, pts);
+          c.fillStyle = el.dataset.fill || "#fff";
+          c.fill();
+          c.restore();
+          poly(c, pts);
+          c.lineWidth = WOB.stroke;
+          c.strokeStyle = "#000";
+          c.stroke();
+        });
+        // 피드백 줄마다 위쪽 구분선
+        document.querySelectorAll("#panel .fb-row").forEach((el) => {
+          const M = 10;
+          const { c, w } = wobCanvas(el, M);
+          if (!w) return;
+          const rnd = seeded(3000 + k++ * 97);
+          const n = Math.max(2, Math.round(w / WOB.step));
+          c.beginPath();
+          for (let i = 0; i <= n; i++) {
+            const x = M + (w * i) / n,
+              y = M + WOB.stroke / 2 + (i === 0 || i === n ? 0 : (rnd() * 2 - 1) * WOB.amp);
+            i ? c.lineTo(x, y) : c.moveTo(x, y);
+          }
+          c.lineWidth = WOB.stroke;
+          c.strokeStyle = "#000";
+          c.stroke();
+        });
+      }
+
+      // 흰 창 안 스크롤이 뒤의 웹앱으로 넘어가지 않게
+      panel.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+
+      function redrawBlobs() {
+        // SIDIker: 글자 뒤 바탕은 모두 없애고, 칸 경계만 삐뚤삐뚤한 선으로
+        document
+          .querySelectorAll(".txt canvas.blob")
+          .forEach((c) => !c.closest("#sub") && c.remove());
+        layoutSub();
+        document.querySelectorAll("#sub .txt").forEach(drawBlob);
+        cutsDrawn = false;
+        drawCuts();
+        drawSidLines();
+      }
+
+      // ───────────────────────────────────────────
+      let resizeT = null;
+      addEventListener("resize", () => {
+        fitUnit();
+        if (current) {
+          placeTitle(current, true);
+          placeFrame(current, true);
+        }
+        clearTimeout(resizeT);
+        resizeT = setTimeout(redrawBlobs, 120);
+      });
+
+      fitUnit();
+      const start = decodeURIComponent(location.hash.slice(1)) || "SIDIker book";
+      loadHomework(start);
+      document.fonts.load('500 67px "Pretendard"', "가A").then(redrawBlobs);
+      document.fonts.load('67px "PyeonsanBetaA"', "가A").catch(() => {}); // 미리 받아 두기
+      document.fonts.ready.then(redrawBlobs);
     </script>
   </body>
 </html>
